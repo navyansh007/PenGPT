@@ -1,11 +1,11 @@
-"""Download a small slice of Google's Quick, Draw! dataset and turn it into training tensors.
+"""Quick, Draw! dataset download and preprocessing.
 
-Each Quick, Draw! drawing is a list of hand-drawn pen strokes (lines and curves),
-recorded as point lists on a 256x256 canvas. We convert them to the "stroke-3"
-format: one row per point = (dx, dy, pen_lifted_after_this_point).
+Each Quick, Draw! drawing is a list of hand-drawn pen strokes recorded as point
+lists on a 256x256 canvas. This module streams a small slice of the dataset and
+converts the drawings into stroke-3 sequences of (dx, dy, pen_lifted).
 
-Usage:
-    python -m pengpt.data --per-class 1500
+Example:
+    $ python -m pengpt.data --per-class 1500
 """
 import argparse
 import json
@@ -16,25 +16,34 @@ import urllib.request
 import numpy as np
 import torch
 
-# A small, varied set: basic hand-drawn shapes + everyday objects.
 CATEGORIES = [
-    # primitive shapes / strokes
     "line", "circle", "square", "triangle", "hexagon", "star", "diamond", "zigzag", "squiggle",
-    # objects
     "cat", "dog", "fish", "bird", "butterfly", "house", "tree", "flower", "sun", "moon",
     "cloud", "rainbow", "lightning", "mountain", "car", "sailboat", "airplane", "apple",
     "cup", "key", "umbrella", "clock", "snowman", "smiley face",
 ]
 
 URL = "https://storage.googleapis.com/quickdraw_dataset/full/simplified/{}.ndjson"
-DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA_DIR = os.path.join(ROOT, "data")
 RAW_DIR = os.path.join(DATA_DIR, "raw")
 PROCESSED = os.path.join(DATA_DIR, "processed.pt")
-MAX_LEN = 120  # drawings with more points than this are skipped
+MAX_LEN = 120
 
 
 def download(category, n):
-    """Stream the category file and keep only the first n recognized drawings (no full download)."""
+    """Streams a category file and keeps its first ``n`` recognized drawings.
+
+    The remote files are large, so the download stops as soon as enough
+    drawings have been read. A cached file with enough drawings is reused.
+
+    Args:
+        category: Quick, Draw! category name, e.g. ``"cat"``.
+        n: Number of recognized drawings to keep.
+
+    Returns:
+        Path to the local ndjson file.
+    """
     os.makedirs(RAW_DIR, exist_ok=True)
     path = os.path.join(RAW_DIR, f"{category}.ndjson")
     if os.path.exists(path):
@@ -56,7 +65,15 @@ def download(category, n):
 
 
 def drawing_to_stroke3(drawing):
-    """[[xs, ys], ...] -> (N, 3) array of (dx, dy, pen_lift)."""
+    """Converts a Quick, Draw! drawing to stroke-3 format.
+
+    Args:
+        drawing: List of strokes, each ``[xs, ys]``.
+
+    Returns:
+        Float32 array of shape (N, 3) with rows (dx, dy, pen_lifted), where
+        pen_lifted is 1 on the last point of each stroke.
+    """
     pts = []
     for xs, ys in drawing:
         for i, (x, y) in enumerate(zip(xs, ys)):
@@ -69,6 +86,14 @@ def drawing_to_stroke3(drawing):
 
 
 def build(per_class):
+    """Downloads every category and saves normalized stroke-3 sequences.
+
+    Offsets are divided by one global standard deviation so they are roughly
+    unit-variance. The result is written to ``data/processed.pt``.
+
+    Args:
+        per_class: Number of drawings to keep for each category.
+    """
     seqs, labels = [], []
     for ci, cat in enumerate(CATEGORIES):
         path = download(cat, per_class)
@@ -83,7 +108,6 @@ def build(per_class):
                 if n >= per_class:
                     break
         print(f"  {cat:<12} {n} drawings")
-    # one global scale factor so offsets are roughly unit-variance
     scale = float(np.concatenate([s[:, :2] for s in seqs]).std())
     seqs = [np.concatenate([s[:, :2] / scale, s[:, 2:]], 1) for s in seqs]
     torch.save({"seqs": seqs, "labels": labels, "categories": CATEGORIES,
@@ -92,13 +116,21 @@ def build(per_class):
 
 
 def to_stroke5(seqs, max_len):
-    """Pad stroke-3 sequences into a (B, max_len + 1, 5) tensor with a start token.
+    """Pads stroke-3 sequences into a stroke-5 batch with a start token.
 
-    stroke-5 = (dx, dy, pen_down, pen_up, end_of_drawing).
+    Stroke-5 rows are (dx, dy, pen_down, pen_up, end_of_drawing).
+
+    Args:
+        seqs: List of stroke-3 arrays.
+        max_len: Length every sequence is padded to.
+
+    Returns:
+        A tuple ``(x, lengths)`` where ``x`` has shape (B, max_len + 1, 5) and
+        ``lengths`` holds the number of real points in each sequence.
     """
     B = len(seqs)
     x = torch.zeros(B, max_len + 1, 5)
-    x[:, 0, 2] = 1.0  # start token
+    x[:, 0, 2] = 1.0
     lengths = torch.zeros(B, dtype=torch.long)
     for i, s in enumerate(seqs):
         n = len(s)
@@ -112,7 +144,7 @@ def to_stroke5(seqs, max_len):
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description="Download and preprocess Quick, Draw! data.")
     ap.add_argument("--per-class", type=int, default=1500)
     args = ap.parse_args()
     print(f"Fetching {args.per_class} drawings x {len(CATEGORIES)} categories from Quick, Draw!")

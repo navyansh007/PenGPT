@@ -55,3 +55,39 @@ def download(category, n):
     return path
 
 
+def drawing_to_stroke3(drawing):
+    """[[xs, ys], ...] -> (N, 3) array of (dx, dy, pen_lift)."""
+    pts = []
+    for xs, ys in drawing:
+        for i, (x, y) in enumerate(zip(xs, ys)):
+            pts.append((x, y, 1.0 if i == len(xs) - 1 else 0.0))
+    pts = np.asarray(pts, dtype=np.float32)
+    out = np.zeros_like(pts)
+    out[1:, :2] = pts[1:, :2] - pts[:-1, :2]
+    out[:, 2] = pts[:, 2]
+    return out
+
+
+def build(per_class):
+    seqs, labels = [], []
+    for ci, cat in enumerate(CATEGORIES):
+        path = download(cat, per_class)
+        n = 0
+        with open(path) as f:
+            for line in f:
+                s = drawing_to_stroke3(json.loads(line)["drawing"])
+                if 5 <= len(s) <= MAX_LEN:
+                    seqs.append(s)
+                    labels.append(ci)
+                    n += 1
+                if n >= per_class:
+                    break
+        print(f"  {cat:<12} {n} drawings")
+    # one global scale factor so offsets are roughly unit-variance
+    scale = float(np.concatenate([s[:, :2] for s in seqs]).std())
+    seqs = [np.concatenate([s[:, :2] / scale, s[:, 2:]], 1) for s in seqs]
+    torch.save({"seqs": seqs, "labels": labels, "categories": CATEGORIES,
+                "scale": scale, "max_len": MAX_LEN}, PROCESSED)
+    print(f"Saved {len(seqs)} drawings -> {PROCESSED} (offset scale {scale:.2f})")
+
+

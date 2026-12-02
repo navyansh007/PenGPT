@@ -91,3 +91,29 @@ def build(per_class):
     print(f"Saved {len(seqs)} drawings -> {PROCESSED} (offset scale {scale:.2f})")
 
 
+def to_stroke5(seqs, max_len):
+    """Pad stroke-3 sequences into a (B, max_len + 1, 5) tensor with a start token.
+
+    stroke-5 = (dx, dy, pen_down, pen_up, end_of_drawing).
+    """
+    B = len(seqs)
+    x = torch.zeros(B, max_len + 1, 5)
+    x[:, 0, 2] = 1.0  # start token
+    lengths = torch.zeros(B, dtype=torch.long)
+    for i, s in enumerate(seqs):
+        n = len(s)
+        s = torch.from_numpy(np.asarray(s, dtype=np.float32))
+        x[i, 1:n + 1, :2] = s[:, :2]
+        x[i, 1:n + 1, 3] = s[:, 2]
+        x[i, 1:n + 1, 2] = 1 - s[:, 2]
+        x[i, n + 1:, 4] = 1.0
+        lengths[i] = n
+    return x, lengths
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--per-class", type=int, default=1500)
+    args = ap.parse_args()
+    print(f"Fetching {args.per_class} drawings x {len(CATEGORIES)} categories from Quick, Draw!")
+    build(args.per_class)

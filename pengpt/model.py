@@ -158,3 +158,18 @@ def stroke3_to_strokes(s3, scale=1.0):
     return [s for s in strokes if len(s) > 0]
 
 
+def load(path, device="cpu"):
+    """Loads a trained checkpoint.
+
+    Args:
+        path: Checkpoint file written by :mod:`pengpt.train`.
+        device: Torch device to load onto.
+
+    Returns:
+        Tuple ``(model, checkpoint_dict)``.
+    """
+    ckpt = torch.load(path, map_location=device, weights_only=False)
+    model = PenGPT(**ckpt["config"]).to(device)
+    model.load_state_dict(ckpt["state_dict"])
+    model.eval()
+    return model, ckpt

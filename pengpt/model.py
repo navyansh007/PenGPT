@@ -93,3 +93,68 @@ def loss_fn(model, y, target, lengths):
     return offset_loss + pen_loss, offset_loss.item(), pen_loss.item()
 
 
+@torch.no_grad()
+def sample(model, cls_idx, scale, temperature=0.4, max_len=120, rng=None):
+    """Generates one drawing of a category.
+
+    Args:
+        model: A trained :class:`PenGPT`.
+        cls_idx: Category index to draw.
+        scale: Offset scale used during preprocessing.
+        temperature: Sampling temperature; lower is neater, higher is wilder.
+        max_len: Maximum number of pen steps.
+        rng: Optional ``numpy.random.Generator``.
+
+    Returns:
+        List of strokes, each an (N, 2) array in canvas units with y pointing down.
+    """
+    rng = rng or np.random.default_rng()
+    model.eval()
+    dev = next(model.parameters()).device
+    x = torch.zeros(1, 1, 5, device=dev)
+    x[0, 0, 2] = 1.0
+    cls = torch.tensor([cls_idx], device=dev)
+    state, pts = None, []
+    for _ in range(max_len):
+        y, state = model(x, cls, state)
+        pi, mx, my, lsx, lsy, rho, pen = (t[0, 0].cpu().double().numpy() for t in model.split(y))
+        p = np.exp((pi - pi.max()) / temperature)
+        p /= p.sum()
+        k = rng.choice(len(p), p=p)
+        sx, sy = np.exp(lsx[k]) * np.sqrt(temperature), np.exp(lsy[k]) * np.sqrt(temperature)
+        cov = [[sx * sx, rho[k] * sx * sy], [rho[k] * sx * sy, sy * sy]]
+        dx, dy = rng.multivariate_normal([mx[k], my[k]], cov)
+        q = np.exp((pen - pen.max()) / temperature)
+        q /= q.sum()
+        pen_state = rng.choice(3, p=q)
+        if pen_state == 2:
+            break
+        pts.append((dx, dy, float(pen_state == 1)))
+        x = torch.zeros(1, 1, 5, device=dev)
+        x[0, 0, 0], x[0, 0, 1], x[0, 0, 2 + pen_state] = float(dx), float(dy), 1.0
+    return stroke3_to_strokes(np.array(pts).reshape(-1, 3), scale)
+
+
+def stroke3_to_strokes(s3, scale=1.0):
+    """Converts a stroke-3 sequence to absolute-coordinate strokes.
+
+    Args:
+        s3: Array of shape (N, 3) with rows (dx, dy, pen_lifted).
+        scale: Factor applied to the offsets.
+
+    Returns:
+        List of (K, 2) point arrays, one per pen-down stroke.
+    """
+    if len(s3) == 0:
+        return []
+    xy = np.cumsum(s3[:, :2] * scale, axis=0)
+    strokes, start = [], 0
+    for i, lift in enumerate(s3[:, 2]):
+        if lift > 0.5:
+            strokes.append(xy[start:i + 1])
+            start = i + 1
+    if start < len(xy):
+        strokes.append(xy[start:])
+    return [s for s in strokes if len(s) > 0]
+
+

@@ -67,3 +67,29 @@ class PenGPT(nn.Module):
         return pi, mx, my, lsx, lsy, torch.tanh(rho) * 0.95, y[..., 6 * M:]
 
 
+def loss_fn(model, y, target, lengths):
+    """Computes the offset negative log-likelihood plus pen-state cross-entropy.
+
+    Args:
+        model: The :class:`PenGPT` that produced ``y``.
+        y: Model output of shape (B, T, 6 * n_mix + 3).
+        target: Stroke-5 targets of shape (B, T, 5).
+        lengths: Number of real points per sequence, shape (B,).
+
+    Returns:
+        Tuple ``(loss, offset_loss, pen_loss)``; the last two are floats.
+    """
+    pi, mx, my, lsx, lsy, rho, pen = model.split(y)
+    dx, dy = target[..., 0:1], target[..., 1:2]
+    zx, zy = (dx - mx) / lsx.exp(), (dy - my) / lsy.exp()
+    one_m_r2 = 1 - rho ** 2
+    log_n = (-(zx ** 2 + zy ** 2 - 2 * rho * zx * zy) / (2 * one_m_r2)
+             - lsx - lsy - 0.5 * torch.log(one_m_r2) - math.log(2 * math.pi))
+    log_p = torch.logsumexp(F.log_softmax(pi, -1) + log_n, dim=-1)
+    T = target.size(1)
+    mask = (torch.arange(T, device=y.device)[None] < lengths[:, None]).float()
+    offset_loss = -(log_p * mask).sum() / mask.sum()
+    pen_loss = F.cross_entropy(pen.reshape(-1, 3), target[..., 2:].argmax(-1).reshape(-1))
+    return offset_loss + pen_loss, offset_loss.item(), pen_loss.item()
+
+

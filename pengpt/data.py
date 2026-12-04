@@ -101,7 +101,7 @@ def build(per_class):
         with open(path) as f:
             for line in f:
                 s = drawing_to_stroke3(json.loads(line)["drawing"])
-                if 5 <= len(s) <= MAX_LEN:
+                if 2 <= len(s) <= MAX_LEN:
                     seqs.append(s)
                     labels.append(ci)
                     n += 1

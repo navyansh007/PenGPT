@@ -32,14 +32,27 @@ def augment(s):
     return s
 
 
+def default_device():
+    """Picks the fastest available torch device.
+
+    Returns:
+        ``"cuda"``, ``"mps"`` or ``"cpu"``.
+    """
+    if torch.cuda.is_available():
+        return "cuda"
+    if torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"
+
+
 def main():
     """Trains the model and saves the best checkpoint by validation loss."""
     ap = argparse.ArgumentParser(description="Train PenGPT.")
-    ap.add_argument("--epochs", type=int, default=15)
+    ap.add_argument("--epochs", type=int, default=20)
     ap.add_argument("--batch", type=int, default=128)
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--hidden", type=int, default=256)
-    ap.add_argument("--device", default="cpu")
+    ap.add_argument("--device", default=default_device())
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
 

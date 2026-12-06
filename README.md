@@ -1,3 +1,61 @@
 # PenGPT
 
-A tiny generative model that draws objects, shapes and text with hand-drawn pen strokes.
+A tiny generative model, written from scratch in PyTorch, that draws objects, shapes and text
+with hand-drawn pen strokes. You chat with it on the command line.
+
+```
+you> draw a house, two trees and a sun and write "home"
+PenGPT: Here you go: a house, 2 trees, a sun and the words "home".
+<braille preview of the drawing>
+(saved to outputs/drawing_001.png)
+```
+
+## How it works
+
+| Part | File | What it does |
+|---|---|---|
+| Dataset | `pengpt/data.py` | Streams 1,500 drawings per category from Google's [Quick, Draw!](https://github.com/googlecreativelab/quickdraw-dataset) dataset (33 categories, about 50k drawings). Every drawing is a sequence of hand-drawn pen strokes. |
+| Model | `pengpt/model.py` | A class-conditioned LSTM (about 0.4M parameters). At each step it predicts the next pen move `(dx, dy)` as a mixture of Gaussians and whether the pen stays down, lifts or finishes. This is the decoder half of Sketch-RNN. |
+| Training | `pengpt/train.py` | Trains on CPU, CUDA or Apple MPS. One epoch takes about 20 s on an M-series Mac. |
+| Text | `pengpt/primitives.py`, `pengpt/font.py` | Writes letters, digits and punctuation with line and arc primitives plus a hand wobble. |
+| Canvas | `pengpt/canvas.py` | Lays drawings out in rows with text below. Renders to PNG and to a braille preview in the terminal. |
+| Chat | `pengpt/parser.py`, `pengpt/chat.py` | A rule-based parser that reads counts, sizes, aliases, plurals, typos and quoted text, plus the command-line chatbot. |
+
+Drawable categories: line, circle, square, triangle, hexagon, star, diamond, zigzag, squiggle, cat,
+dog, fish, bird, butterfly, house, tree, flower, sun, moon, cloud, rainbow, lightning, mountain, car,
+sailboat, airplane, apple, cup, key, umbrella, clock, snowman, smiley face.
+
+## Setup
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python -m pengpt.data            # download and preprocess (~50 MB, ~1 min)
+.venv/bin/python -m pengpt.train           # train (~7 min on Apple MPS)
+```
+
+A trained checkpoint is included at `checkpoints/pengpt.pt`, so you can skip the last two steps.
+
+## Chat
+
+```bash
+.venv/bin/python -m pengpt                           # interactive
+.venv/bin/python -m pengpt --once "draw a cat"       # single message
+.venv/bin/python -m pengpt --seed 7 --temp 0.25      # repeatable, neater drawings
+```
+
+Things you can say:
+
+- `draw a cat and a house`
+- `draw three small stars and a huge sun`
+- `write "happy birthday"` or `write hello world`
+- `add a tree` (`add`, `also` or `and` at the start keeps the current drawing)
+- `undo`, `clear`, `bye`
+
+Commands: `/list`, `/undo`, `/clear`, `/save [file]`, `/temp [value]`, `/seed N`, `/help`, `/quit`.
+
+## Tests
+
+```bash
+.venv/bin/python -m unittest -v
+```

@@ -1,7 +1,7 @@
 """Training script for PenGPT.
 
 Example:
-    $ python -m pengpt.train --epochs 15
+    $ python -m pengpt.train --epochs 30
 """
 import argparse
 import os
@@ -48,10 +48,10 @@ def default_device():
 def main():
     """Trains the model and saves the best checkpoint by validation loss."""
     ap = argparse.ArgumentParser(description="Train PenGPT.")
-    ap.add_argument("--epochs", type=int, default=20)
+    ap.add_argument("--epochs", type=int, default=30)
     ap.add_argument("--batch", type=int, default=128)
     ap.add_argument("--lr", type=float, default=1e-3)
-    ap.add_argument("--hidden", type=int, default=256)
+    ap.add_argument("--hidden", type=int, default=512)
     ap.add_argument("--device", default=default_device())
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()

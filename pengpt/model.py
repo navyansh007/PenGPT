@@ -2,7 +2,7 @@
 
 At every step the model predicts the next pen movement (dx, dy) as a mixture of
 2D Gaussians, plus the pen state (down, lifted or finished). This is the
-decoder half of Sketch-RNN without the encoder, about 0.4M parameters.
+decoder half of Sketch-RNN without the encoder, about 1.3M parameters at the default size.
 """
 import math
 

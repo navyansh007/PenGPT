@@ -14,9 +14,9 @@ PenGPT: Here you go: a house, 2 trees, a sun and the words "home".
 
 | Part | File | What it does |
 |---|---|---|
-| Dataset | `pengpt/data.py` | Streams 1,500 drawings per category from Google's [Quick, Draw!](https://github.com/googlecreativelab/quickdraw-dataset) dataset (33 categories, about 50k drawings). Every drawing is a sequence of hand-drawn pen strokes. |
-| Model | `pengpt/model.py` | A class-conditioned LSTM (about 0.4M parameters). At each step it predicts the next pen move `(dx, dy)` as a mixture of Gaussians and whether the pen stays down, lifts or finishes. This is the decoder half of Sketch-RNN. |
-| Training | `pengpt/train.py` | Trains on CPU, CUDA or Apple MPS. One epoch takes about 20 s on an M-series Mac. |
+| Dataset | `pengpt/data.py` | Streams 3,000 drawings per category from Google's [Quick, Draw!](https://github.com/googlecreativelab/quickdraw-dataset) dataset (33 categories, about 100k drawings). Every drawing is a sequence of hand-drawn pen strokes. |
+| Model | `pengpt/model.py` | A class-conditioned LSTM (about 1.3M parameters, 5 MB). At each step it predicts the next pen move `(dx, dy)` as a mixture of Gaussians and whether the pen stays down, lifts or finishes. This is the decoder half of Sketch-RNN. |
+| Training | `pengpt/train.py` | Trains on CPU, CUDA or Apple MPS. One epoch takes about 70 s on an M-series Mac with MPS. |
 | Text | `pengpt/primitives.py`, `pengpt/font.py` | Writes letters, digits and punctuation with line and arc primitives plus a hand wobble. |
 | Canvas | `pengpt/canvas.py` | Lays drawings out in rows with text below. Renders to PNG and to a braille preview in the terminal. |
 | Chat | `pengpt/parser.py`, `pengpt/chat.py` | A rule-based parser that reads counts, sizes, aliases, plurals, typos and quoted text, plus the command-line chatbot. |
@@ -30,8 +30,8 @@ sailboat, airplane, apple, cup, key, umbrella, clock, snowman, smiley face.
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/python -m pengpt.data            # download and preprocess (~50 MB, ~1 min)
-.venv/bin/python -m pengpt.train           # train (~7 min on Apple MPS)
+.venv/bin/python -m pengpt.data            # download and preprocess (~100 MB, ~2 min)
+.venv/bin/python -m pengpt.train           # train (~35 min on Apple MPS)
 ```
 
 A trained checkpoint is included at `checkpoints/pengpt.pt`, so you can skip the last two steps.

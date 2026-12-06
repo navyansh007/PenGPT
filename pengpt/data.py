@@ -5,7 +5,7 @@ lists on a 256x256 canvas. This module streams a small slice of the dataset and
 converts the drawings into stroke-3 sequences of (dx, dy, pen_lifted).
 
 Example:
-    $ python -m pengpt.data --per-class 1500
+    $ python -m pengpt.data --per-class 3000
 """
 import argparse
 import json
@@ -145,7 +145,7 @@ def to_stroke5(seqs, max_len):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Download and preprocess Quick, Draw! data.")
-    ap.add_argument("--per-class", type=int, default=1500)
+    ap.add_argument("--per-class", type=int, default=3000)
     args = ap.parse_args()
     print(f"Fetching {args.per_class} drawings x {len(CATEGORIES)} categories from Quick, Draw!")
     build(args.per_class)

@@ -70,6 +70,46 @@ Things you can say:
 
 Commands: `/list`, `/undo`, `/clear`, `/save [file]`, `/temp [value]`, `/seed N`, `/help`, `/quit`.
 
+## Web app
+
+A React frontend (Vite + TypeScript) lives in `web/` and talks to a small standard-library Python
+server.
+
+```bash
+cd web && npm install && npm run build && cd ..   # build the frontend into web/dist
+.venv/bin/python -m pengpt.server                 # open http://localhost:8000
+```
+
+For frontend development with hot reload, run the server and `npm run dev` in `web/` at the same time.
+Vite forwards `/api` requests to the server on port 8000.
+
+## Deploy
+
+The `Dockerfile` builds the frontend and runs the server with CPU-only PyTorch. It listens on `$PORT`
+(default 7860) and needs about 1 GB of memory.
+
+**Hugging Face Spaces (free, recommended)**
+
+1. Create a new Space and choose **Docker** as the SDK.
+2. Add this block to the top of the Space's `README.md`:
+   ```yaml
+   ---
+   title: PenGPT
+   sdk: docker
+   app_port: 7860
+   ---
+   ```
+3. Push this repository to the Space. It builds and goes live at `https://huggingface.co/spaces/<you>/<space>`.
+
+**Render or any Docker host:** create a web service from the repository using the Dockerfile. Render
+sets `PORT` for you.
+
+**Locally with Docker:**
+
+```bash
+docker build -t pengpt . && docker run -p 7860:7860 pengpt
+```
+
 ## Tests
 
 ```bash

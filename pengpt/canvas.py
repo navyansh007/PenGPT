@@ -47,26 +47,36 @@ class Canvas:
         Returns:
             Tuple ``(strokes, width, height)``.
         """
+        groups, width, height = self.layout_items()
+        return [s for g in groups for s in g], width, height
+
+    def layout_items(self):
+        """Places every item and returns its strokes in pixel coordinates.
+
+        Returns:
+            Tuple ``(groups, width, height)`` where ``groups[i]`` holds the
+            strokes of ``items[i]``.
+        """
         sketches = [it for it in self.items if it.kind == "sketch"]
         texts = [it for it in self.items if it.kind == "text"]
         rows = [sketches[i:i + PER_ROW] for i in range(0, len(sketches), PER_ROW)]
         row_w = [sum(CELL * it.size for it in r) for r in rows]
         text_w = [_text_width(it) for it in texts]
         width = int(max(row_w + text_w + [CELL]) + 2 * PAD)
-        out, y = [], PAD
+        placed, y = {}, PAD
         for r, w in zip(rows, row_w):
             h = max(CELL * it.size for it in r)
             x = (width - w) / 2
             for it in r:
                 box = CELL * it.size
-                out += _fit(it.strokes, x + 8, y + (h - box) / 2 + 8, box - 16, box - 16)
+                placed[id(it)] = _fit(it.strokes, x + 8, y + (h - box) / 2 + 8, box - 16, box - 16)
                 x += box
             y += h
         for it, w in zip(texts, text_w):
             th = TEXT_H * it.size
-            out += _fit(it.strokes, (width - w) / 2, y + 8, w, th - 16)
+            placed[id(it)] = _fit(it.strokes, (width - w) / 2, y + 8, w, th - 16)
             y += th
-        return out, width, int(y + PAD)
+        return [placed[id(it)] for it in self.items], width, int(y + PAD)
 
     def render(self, path=None, line_width=3):
         """Draws the canvas as a black-on-white image.

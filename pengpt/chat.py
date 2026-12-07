@@ -235,6 +235,8 @@ class Session:
             path = arg or None
             if path and not path.lower().endswith(".png"):
                 path += ".png"
+            if path and not os.path.dirname(path):
+                path = os.path.join(self.out_dir, path)
             return f"Saved to {self.save(path)}", True
         if name == "temp":
             if not arg:

@@ -178,6 +178,10 @@ class Session:
         low = msg.lower().strip(" .!")
         if low in ("quit", "exit", "bye", "goodbye"):
             return "Bye! Happy drawing.", False
+        if low in ("hi", "hello", "hey", "hii", "yo", "good morning", "good evening"):
+            return "Hello! What should I draw? For example: draw a cat under the sun.", True
+        if low in ("thanks", "thank you", "thx", "nice", "cool", "great"):
+            return "Glad you like it! Want me to draw something else?", True
         if low in ("help", "what can you do", "what can you draw"):
             return HELP, True
         if low in ("clear", "start over", "reset", "new"):
@@ -193,7 +197,8 @@ class Session:
                 return (f"Sorry, I can't draw {', '.join(parsed.unknown)} yet. "
                         "Type /list to see what I can draw."), True
             return "I didn't catch what to draw. Try: draw a cat and a tree. Type /help for more.", True
-        if not parsed.append:
+        only_text = all(r.kind == "text" for r in parsed.items)
+        if not parsed.append and not (only_text and self.canvas.items):
             self.canvas = Canvas()
             self.history = []
         new = self.engine.items_for(parsed.items)

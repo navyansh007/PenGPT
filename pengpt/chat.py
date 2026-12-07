@@ -29,9 +29,43 @@ Commands:
   /undo           remove the last thing added
   /clear          start a new drawing
   /save [file]    save the drawing as PNG
-  /temp [0.1-1]   show or set creativity (default 0.35)
+  /temp [0.1-1]   show or set creativity (default 0.25)
   /seed N         make results repeatable
   /help, /quit"""
+
+
+def scribble_score(strokes, grid=6):
+    """Measures how much of a drawing is bunched into one small area.
+
+    The pen path is resampled at even spacing and dropped into a grid over
+    the drawing's bounding box. The score is the share of the path that
+    falls in the busiest cell, so tangled scribbles score high and clean
+    outlines score low.
+
+    Args:
+        strokes: List of (N, 2) arrays.
+        grid: Number of grid cells along the longer side.
+
+    Returns:
+        Score between 0 and 1, or infinity for an empty or tiny drawing.
+    """
+    strokes = [s for s in strokes if len(s) >= 2]
+    if not strokes:
+        return float("inf")
+    pts = np.concatenate(strokes)
+    size = np.ptp(pts, 0).max()
+    if size < 20:
+        return float("inf")
+    step = size / 60
+    even = []
+    for s in strokes:
+        dist = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(s, axis=0).T))])
+        t = np.arange(0, dist[-1] + step, step)
+        even.append(np.stack([np.interp(t, dist, s[:, 0]), np.interp(t, dist, s[:, 1])], 1))
+    even = np.concatenate(even)
+    cells = np.minimum(((even - pts.min(0)) / size * grid).astype(int), grid - 1)
+    _, counts = np.unique(cells, axis=0, return_counts=True)
+    return counts.max() / len(even)
 
 
 class PenGPT:
@@ -44,7 +78,7 @@ class PenGPT:
         device: Torch device for inference.
     """
 
-    def __init__(self, ckpt_path=CKPT, temperature=0.35, seed=None, device="cpu"):
+    def __init__(self, ckpt_path=CKPT, temperature=0.25, seed=None, device="cpu"):
         self.model, ckpt = load(ckpt_path, device)
         self.categories = ckpt["categories"]
         self.scale = ckpt["scale"]
@@ -52,25 +86,26 @@ class PenGPT:
         self.temperature = temperature
         self.rng = np.random.default_rng(seed)
 
-    def draw(self, category, tries=4):
-        """Samples one drawing, retrying if the result is degenerate.
+    def draw(self, category, tries=6, good_enough=0.12):
+        """Samples a few drawings and keeps the least scribbly one.
 
         Args:
             category: Category name to draw.
             tries: Maximum attempts.
+            good_enough: Stop early once a sample scores at or below this.
 
         Returns:
             List of (N, 2) strokes.
         """
         idx = self.categories.index(category)
-        best = []
+        best, best_score = [], float("inf")
         for _ in range(tries):
             strokes = sample(self.model, idx, self.scale, self.temperature, self.max_len, self.rng)
-            if strokes and len(np.concatenate(strokes)) >= 2:
-                pts = np.concatenate(strokes)
-                if np.ptp(pts, 0).max() > 20:
-                    return strokes
-                best = strokes
+            score = scribble_score(strokes)
+            if score < best_score:
+                best, best_score = strokes, score
+            if score <= good_enough:
+                break
         return best
 
     def items_for(self, requests):
@@ -249,7 +284,7 @@ class Session:
             try:
                 t = float(arg)
             except ValueError:
-                return "Usage: /temp 0.35", True
+                return "Usage: /temp 0.25", True
             self.engine.temperature = min(max(t, 0.05), 1.5)
             return f"Temperature set to {self.engine.temperature}.", True
         if name == "seed":
@@ -269,7 +304,7 @@ def main(argv=None):
     """
     ap = argparse.ArgumentParser(description="Chat with PenGPT.")
     ap.add_argument("--once", help="answer a single message and exit")
-    ap.add_argument("--temp", type=float, default=0.35)
+    ap.add_argument("--temp", type=float, default=0.25)
     ap.add_argument("--seed", type=int)
     ap.add_argument("--ckpt", default=CKPT)
     ap.add_argument("--out", default=OUT_DIR)

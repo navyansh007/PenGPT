@@ -17,19 +17,18 @@ from .model import PenGPT, loss_fn
 CKPT = os.path.join(ROOT, "checkpoints", "pengpt.pt")
 
 
-def augment(s):
-    """Randomly stretches a stroke-3 sequence along each axis.
+def augment(x):
+    """Randomly stretches each drawing in a stroke-5 batch along each axis.
 
     Args:
-        s: Stroke-3 array of shape (N, 3).
+        x: Stroke-5 tensor of shape (B, T, 5).
 
     Returns:
-        A stretched copy of ``s``.
+        A stretched copy of ``x``.
     """
-    s = s.copy()
-    s[:, 0] *= random.uniform(0.85, 1.15)
-    s[:, 1] *= random.uniform(0.85, 1.15)
-    return s
+    x = x.clone()
+    x[..., :2] *= torch.empty(x.size(0), 1, 2, device=x.device).uniform_(0.85, 1.15)
+    return x
 
 
 def default_device():
@@ -54,6 +53,7 @@ def main():
     ap.add_argument("--hidden", type=int, default=512)
     ap.add_argument("--device", default=default_device())
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--out", default=CKPT)
     args = ap.parse_args()
 
     random.seed(args.seed)
@@ -66,6 +66,10 @@ def main():
     n_val = max(1, len(idx) // 20)
     val_idx, train_idx = idx[:n_val], idx[n_val:]
 
+    X, L = to_stroke5(seqs, max_len)
+    X, L = X.to(args.device), L.to(args.device)
+    Y = torch.tensor(labels, device=args.device)
+
     model = PenGPT(len(d["categories"]), hidden=args.hidden).to(args.device)
     n_params = sum(p.numel() for p in model.parameters())
     print(f"{len(train_idx)} train / {len(val_idx)} val drawings, {n_params / 1e6:.2f}M params")
@@ -73,14 +77,13 @@ def main():
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, args.epochs)
 
     def batch_loss(ids, aug):
-        x, lengths = to_stroke5([augment(seqs[i]) if aug else seqs[i] for i in ids], max_len)
-        x, lengths = x.to(args.device), lengths.to(args.device)
-        cls = torch.tensor([labels[i] for i in ids], device=args.device)
-        y, _ = model(x[:, :-1], cls)
-        return loss_fn(model, y, x[:, 1:], lengths)
+        ids = torch.as_tensor(ids, device=args.device)
+        x = augment(X[ids]) if aug else X[ids]
+        y, _ = model(x[:, :-1], Y[ids])
+        return loss_fn(model, y, x[:, 1:], L[ids])
 
     best = float("inf")
-    os.makedirs(os.path.dirname(CKPT), exist_ok=True)
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     for ep in range(1, args.epochs + 1):
         model.train()
         random.shuffle(train_idx)
@@ -104,8 +107,8 @@ def main():
         if v < best:
             best = v
             torch.save({"config": model.config, "state_dict": model.state_dict(),
-                        "categories": d["categories"], "scale": d["scale"], "max_len": max_len}, CKPT)
-    print(f"best val loss {best:.3f}, saved -> {CKPT}")
+                        "categories": d["categories"], "scale": d["scale"], "max_len": max_len}, args.out)
+    print(f"best val loss {best:.3f}, saved -> {args.out}")
 
 
 if __name__ == "__main__":

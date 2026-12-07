@@ -36,6 +36,17 @@ python3 -m venv .venv
 
 A trained checkpoint is included at `checkpoints/pengpt.pt`, so you can skip the last two steps.
 
+## Training on a free Kaggle GPU
+
+Training on a laptop works but keeps it busy. A free Kaggle GPU finishes in a few minutes:
+
+1. Run `zip -r dist/pengpt_code.zip pengpt requirements.txt README.md` and upload the zip as a
+   new Kaggle dataset (kaggle.com > Datasets > New Dataset). You can also push the repo to GitHub instead.
+2. Import `notebooks/kaggle_train.ipynb` into Kaggle (kaggle.com > Code > New Notebook > File > Import Notebook).
+3. In **Session options**, set Accelerator to a GPU and turn Internet on. Attach the dataset with
+   **Add Input**, or set `REPO_URL` in the first code cell.
+4. Run All, then download `pengpt.pt` from the Output panel into `checkpoints/`.
+
 ## Chat
 
 ```bash

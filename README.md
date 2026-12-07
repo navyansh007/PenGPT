@@ -34,7 +34,12 @@ python3 -m venv .venv
 .venv/bin/python -m pengpt.train           # train (~35 min on Apple MPS)
 ```
 
-A trained checkpoint is included at `checkpoints/pengpt.pt`, so you can skip the last two steps.
+A trained checkpoint is included at `checkpoints/pengpt.pt` (30 epochs on a Kaggle GPU, validation
+loss 0.32), so you can skip the last two steps.
+
+When drawing, PenGPT samples up to 6 candidates per object and keeps the one with the lowest scribble
+score (the share of the pen path bunched into one small area). This filters out the tangled loops
+the model sometimes produces.
 
 ## Training on a free Kaggle GPU
 
@@ -52,7 +57,7 @@ Training on a laptop works but keeps it busy. A free Kaggle GPU finishes in a fe
 ```bash
 .venv/bin/python -m pengpt                           # interactive
 .venv/bin/python -m pengpt --once "draw a cat"       # single message
-.venv/bin/python -m pengpt --seed 7 --temp 0.25      # repeatable, neater drawings
+.venv/bin/python -m pengpt --seed 7 --temp 0.15      # repeatable, neater drawings
 ```
 
 Things you can say:

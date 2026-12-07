@@ -94,16 +94,19 @@ def loss_fn(model, y, target, lengths):
 
 
 @torch.no_grad()
-def sample(model, cls_idx, scale, temperature=0.4, max_len=120, rng=None):
+def sample(model, cls_idx, scale, temperature=0.4, max_len=120, rng=None, pen_temperature=1.0):
     """Generates one drawing of a category.
 
     Args:
         model: A trained :class:`PenGPT`.
         cls_idx: Category index to draw.
         scale: Offset scale used during preprocessing.
-        temperature: Sampling temperature; lower is neater, higher is wilder.
+        temperature: Sampling temperature for pen movements; lower is neater,
+            higher is wilder.
         max_len: Maximum number of pen steps.
         rng: Optional ``numpy.random.Generator``.
+        pen_temperature: Sampling temperature for the pen state. Kept near 1
+            so that low movement temperatures still lift the pen and finish.
 
     Returns:
         List of strokes, each an (N, 2) array in canvas units with y pointing down.
@@ -124,7 +127,7 @@ def sample(model, cls_idx, scale, temperature=0.4, max_len=120, rng=None):
         sx, sy = np.exp(lsx[k]) * np.sqrt(temperature), np.exp(lsy[k]) * np.sqrt(temperature)
         cov = [[sx * sx, rho[k] * sx * sy], [rho[k] * sx * sy, sy * sy]]
         dx, dy = rng.multivariate_normal([mx[k], my[k]], cov)
-        q = np.exp((pen - pen.max()) / temperature)
+        q = np.exp((pen - pen.max()) / pen_temperature)
         q /= q.sum()
         pen_state = rng.choice(3, p=q)
         if pen_state == 2:

@@ -89,6 +89,9 @@ class PenGPT:
     def draw(self, category, tries=6, good_enough=0.12):
         """Samples a few drawings and keeps the least scribbly one.
 
+        Samples that never finish before the length limit are ranked last,
+        since they are usually the model looping.
+
         Args:
             category: Category name to draw.
             tries: Maximum attempts.
@@ -102,6 +105,8 @@ class PenGPT:
         for _ in range(tries):
             strokes = sample(self.model, idx, self.scale, self.temperature, self.max_len, self.rng)
             score = scribble_score(strokes)
+            if sum(len(s) for s in strokes) >= self.max_len:
+                score += 1.0
             if score < best_score:
                 best, best_score = strokes, score
             if score <= good_enough:

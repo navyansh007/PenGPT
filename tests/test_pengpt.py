@@ -7,7 +7,7 @@ import numpy as np
 import torch
 
 from pengpt.canvas import Canvas, Item
-from pengpt.chat import PenGPT, Session, describe
+from pengpt.chat import PenGPT, Session, describe, scribble_score
 from pengpt.data import CATEGORIES, drawing_to_stroke3, to_stroke5
 from pengpt.font import GLYPHS, supported, text_strokes
 from pengpt.model import PenGPT as Model
@@ -149,6 +149,15 @@ class TestCanvasAndChat(unittest.TestCase):
         img = c.render()
         self.assertGreater(img.size[0], 100)
         self.assertTrue(c.preview().strip())
+
+    def test_scribble_score(self):
+        """Tangled scribbles score higher than clean outlines."""
+        rng = np.random.default_rng(0)
+        clean = [arc(100, 100, 80, 80, 0, 360)]
+        tangle = [np.concatenate([clean[0], 30 + rng.normal(0, 3, (200, 2)).cumsum(0) * 0.3])]
+        self.assertLess(scribble_score(clean), 0.15)
+        self.assertGreater(scribble_score(tangle), scribble_score(clean))
+        self.assertEqual(scribble_score([]), float("inf"))
 
     def test_describe(self):
         self.assertEqual(describe([Request("sketch", "apple"), Request("sketch", "cat", 2),

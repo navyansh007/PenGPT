@@ -157,10 +157,12 @@ class Session:
         engine: A :class:`PenGPT` instance.
         out_dir: Directory for saved PNG files.
         preview: Whether to print a braille preview in replies.
+        autosave: Whether to save a PNG after every change.
     """
 
-    def __init__(self, engine, out_dir=OUT_DIR, preview=True):
+    def __init__(self, engine, out_dir=OUT_DIR, preview=True, autosave=True):
         self.engine = engine
+        self.autosave = autosave
         self.canvas = Canvas()
         self.history = []
         self.out_dir = out_dir
@@ -192,8 +194,10 @@ class Session:
         Returns:
             Full reply string.
         """
-        path = self.save()
         body = "\n" + self.canvas.preview() if self.preview else ""
+        if not self.autosave:
+            return reply + body
+        path = self.save()
         return f"{reply}{body}\n(saved to {os.path.relpath(path)})"
 
     def handle(self, message):

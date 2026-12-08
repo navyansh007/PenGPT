@@ -1,17 +1,21 @@
 """Quick, Draw! dataset download and preprocessing.
 
-Each Quick, Draw! drawing is a list of hand-drawn pen strokes recorded as point
-lists on a 256x256 canvas. This module streams a small slice of the dataset and
-converts the drawings into stroke-3 sequences of (dx, dy, pen_lifted).
+Each Quick, Draw! drawing is a list of hand-drawn pen strokes recorded as integer
+points on a 256x256 canvas. Drawings are stored compactly as padded ``uint8``
+arrays of absolute points (x, y, pen_lifted); pen offsets are computed per
+batch on the training device.
 
 Example:
     $ python -m pengpt.data --per-class 3000
+    $ python -m pengpt.data --categories all --per-class 20000 --workers 8
 """
 import argparse
 import json
 import os
+import time
 import urllib.parse
 import urllib.request
+from multiprocessing import Pool
 
 import numpy as np
 import torch
@@ -24,128 +28,238 @@ CATEGORIES = [
 ]
 
 URL = "https://storage.googleapis.com/quickdraw_dataset/full/simplified/{}.ndjson"
+CATEGORIES_URL = "https://raw.githubusercontent.com/googlecreativelab/quickdraw-dataset/master/categories.txt"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(ROOT, "data")
 RAW_DIR = os.path.join(DATA_DIR, "raw")
-PROCESSED = os.path.join(DATA_DIR, "processed.pt")
+PROCESSED = os.environ.get("PENGPT_DATA", os.path.join(DATA_DIR, "processed.pt"))
 MAX_LEN = 120
 
 
-def download(category, n):
-    """Streams a category file and keeps its first ``n`` recognized drawings.
-
-    The remote files are large, so the download stops as soon as enough
-    drawings have been read. A cached file with enough drawings is reused.
-
-    Args:
-        category: Quick, Draw! category name, e.g. ``"cat"``.
-        n: Number of recognized drawings to keep.
+def all_categories():
+    """Fetches the full list of 345 Quick, Draw! categories.
 
     Returns:
-        Path to the local ndjson file.
+        List of category names in the official order.
     """
-    os.makedirs(RAW_DIR, exist_ok=True)
-    path = os.path.join(RAW_DIR, f"{category}.ndjson")
-    if os.path.exists(path):
-        with open(path) as f:
-            if sum(1 for _ in f) >= n:
-                return path
-    url = URL.format(urllib.parse.quote(category))
-    kept = 0
-    with urllib.request.urlopen(url, timeout=60) as resp, open(path, "w") as out:
-        for line in resp:
-            rec = json.loads(line)
-            if not rec.get("recognized"):
-                continue
-            out.write(json.dumps({"drawing": rec["drawing"]}) + "\n")
-            kept += 1
-            if kept >= n:
-                break
-    return path
+    with urllib.request.urlopen(CATEGORIES_URL, timeout=60) as resp:
+        return [c.strip() for c in resp.read().decode().splitlines() if c.strip()]
 
 
-def drawing_to_stroke3(drawing):
-    """Converts a Quick, Draw! drawing to stroke-3 format.
+def drawing_to_points(drawing):
+    """Converts a Quick, Draw! drawing to absolute points.
 
     Args:
-        drawing: List of strokes, each ``[xs, ys]``.
+        drawing: List of strokes, each ``[xs, ys]`` with values in 0..255.
 
     Returns:
-        Float32 array of shape (N, 3) with rows (dx, dy, pen_lifted), where
+        ``uint8`` array of shape (N, 3) with rows (x, y, pen_lifted), where
         pen_lifted is 1 on the last point of each stroke.
     """
     pts = []
     for xs, ys in drawing:
         for i, (x, y) in enumerate(zip(xs, ys)):
-            pts.append((x, y, 1.0 if i == len(xs) - 1 else 0.0))
-    pts = np.asarray(pts, dtype=np.float32)
-    out = np.zeros_like(pts)
-    out[1:, :2] = pts[1:, :2] - pts[:-1, :2]
-    out[:, 2] = pts[:, 2]
-    return out
+            pts.append((x, y, 1 if i == len(xs) - 1 else 0))
+    return np.clip(np.asarray(pts, dtype=np.int32), 0, 255).astype(np.uint8)
 
 
-def build(per_class):
-    """Downloads every category and saves normalized stroke-3 sequences.
-
-    Offsets are divided by one global standard deviation so they are roughly
-    unit-variance. The result is written to ``data/processed.pt``.
+def points_to_strokes(points):
+    """Splits absolute points into separate pen strokes.
 
     Args:
-        per_class: Number of drawings to keep for each category.
-    """
-    seqs, labels = [], []
-    for ci, cat in enumerate(CATEGORIES):
-        path = download(cat, per_class)
-        n = 0
-        with open(path) as f:
-            for line in f:
-                s = drawing_to_stroke3(json.loads(line)["drawing"])
-                if 2 <= len(s) <= MAX_LEN:
-                    seqs.append(s)
-                    labels.append(ci)
-                    n += 1
-                if n >= per_class:
-                    break
-        print(f"  {cat:<12} {n} drawings")
-    scale = float(np.concatenate([s[:, :2] for s in seqs]).std())
-    seqs = [np.concatenate([s[:, :2] / scale, s[:, 2:]], 1) for s in seqs]
-    torch.save({"seqs": seqs, "labels": labels, "categories": CATEGORIES,
-                "scale": scale, "max_len": MAX_LEN}, PROCESSED)
-    print(f"Saved {len(seqs)} drawings -> {PROCESSED} (offset scale {scale:.2f})")
-
-
-def to_stroke5(seqs, max_len):
-    """Pads stroke-3 sequences into a stroke-5 batch with a start token.
-
-    Stroke-5 rows are (dx, dy, pen_down, pen_up, end_of_drawing).
-
-    Args:
-        seqs: List of stroke-3 arrays.
-        max_len: Length every sequence is padded to.
+        points: Array of shape (N, 3) with rows (x, y, pen_lifted).
 
     Returns:
-        A tuple ``(x, lengths)`` where ``x`` has shape (B, max_len + 1, 5) and
-        ``lengths`` holds the number of real points in each sequence.
+        List of float arrays of shape (K, 2).
     """
-    B = len(seqs)
-    x = torch.zeros(B, max_len + 1, 5)
+    points = np.asarray(points, dtype=np.float32)
+    ends = np.flatnonzero(points[:, 2] > 0.5)
+    strokes, start = [], 0
+    for e in ends:
+        strokes.append(points[start:e + 1, :2])
+        start = e + 1
+    if start < len(points):
+        strokes.append(points[start:, :2])
+    return [s for s in strokes if len(s)]
+
+
+def _lines(category, cache):
+    """Yields raw ndjson lines for a category from the cache or the network.
+
+    Args:
+        category: Category name.
+        cache: Whether to read and write a local copy in ``data/raw``.
+
+    Yields:
+        Lines as bytes.
+    """
+    path = os.path.join(RAW_DIR, f"{category}.ndjson")
+    if cache and os.path.exists(path):
+        with open(path, "rb") as f:
+            yield from f
+        return
+    url = URL.format(urllib.parse.quote(category))
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(url, timeout=120) as resp:
+                yield from resp
+            return
+        except OSError:
+            if attempt == 3:
+                raise
+            time.sleep(2 ** attempt)
+
+
+def fetch_category(job):
+    """Downloads and converts the first usable drawings of one category.
+
+    Only drawings the game recognized and with at most ``max_len`` points are
+    kept. Reading stops as soon as ``n`` drawings are collected.
+
+    Args:
+        job: Tuple ``(category, n, max_len, cache)``.
+
+    Returns:
+        Tuple ``(category, points, lengths)`` with ``points`` of shape
+        (kept, max_len, 3) as ``uint8`` and ``lengths`` as ``int16``.
+    """
+    category, n, max_len, cache = job
+    points = np.zeros((n, max_len, 3), dtype=np.uint8)
+    lengths = np.zeros(n, dtype=np.int16)
+    kept, out = 0, None
+    if cache and not os.path.exists(os.path.join(RAW_DIR, f"{category}.ndjson")):
+        os.makedirs(RAW_DIR, exist_ok=True)
+        out = open(os.path.join(RAW_DIR, f"{category}.ndjson"), "wb")
+    try:
+        for line in _lines(category, cache):
+            rec = json.loads(line)
+            if not rec.get("recognized", True):
+                continue
+            p = drawing_to_points(rec["drawing"])
+            if not 2 <= len(p) <= max_len:
+                continue
+            points[kept, :len(p)] = p
+            lengths[kept] = len(p)
+            kept += 1
+            if out:
+                out.write(json.dumps({"drawing": rec["drawing"]}).encode() + b"\n")
+            if kept >= n:
+                break
+    finally:
+        if out:
+            out.close()
+    return category, points[:kept], lengths[:kept]
+
+
+def offset_scale(points, lengths, sample=200_000, seed=0):
+    """Estimates the standard deviation of pen offsets.
+
+    Args:
+        points: ``uint8`` array of shape (N, T, 3).
+        lengths: Number of real points per drawing.
+        sample: Number of drawings to use.
+        seed: Random seed for picking drawings.
+
+    Returns:
+        The offset scale as a float.
+    """
+    idx = np.random.default_rng(seed).permutation(len(points))[:sample]
+    deltas = [np.diff(points[i, :lengths[i], :2].astype(np.float32), axis=0) for i in idx]
+    return float(np.concatenate([d for d in deltas if len(d)]).std())
+
+
+def build(categories, per_class, workers=4, out=PROCESSED, cache=True, max_len=MAX_LEN):
+    """Downloads every category in parallel and saves one compact dataset file.
+
+    Args:
+        categories: Category names to fetch.
+        per_class: Number of drawings to keep for each category.
+        workers: Number of parallel download processes.
+        out: Output ``.pt`` path.
+        cache: Whether to keep raw ndjson copies in ``data/raw``.
+        max_len: Longest drawing to keep, in points.
+    """
+    t0 = time.time()
+    jobs = [(c, per_class, max_len, cache) for c in categories]
+    results = {}
+    with Pool(workers) as pool:
+        for i, (cat, pts, lens) in enumerate(pool.imap_unordered(fetch_category, jobs), 1):
+            results[cat] = (pts, lens)
+            print(f"  [{i:3d}/{len(jobs)}] {cat:<24} {len(pts):6d} drawings  {time.time() - t0:5.0f}s",
+                  flush=True)
+    points = np.concatenate([results[c][0] for c in categories])
+    lengths = np.concatenate([results[c][1] for c in categories])
+    labels = np.concatenate([np.full(len(results[c][0]), i, dtype=np.int16)
+                             for i, c in enumerate(categories)])
+    scale = offset_scale(points, lengths)
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    torch.save({"points": torch.from_numpy(points), "lengths": torch.from_numpy(lengths),
+                "labels": torch.from_numpy(labels), "categories": list(categories),
+                "scale": scale, "max_len": max_len, "per_class": per_class}, out)
+    size = points.nbytes / 1e9
+    print(f"Saved {len(points)} drawings ({size:.2f} GB) -> {out} (offset scale {scale:.2f}, "
+          f"{time.time() - t0:.0f}s)")
+
+
+def stroke5_batch(points, lengths, scale):
+    """Builds a stroke-5 training batch from compact absolute points.
+
+    Stroke-5 rows are (dx, dy, pen_down, pen_up, end_of_drawing). A start
+    token is prepended and the batch is trimmed to its longest drawing plus
+    one end-of-drawing row.
+
+    Args:
+        points: ``uint8`` tensor of shape (B, T, 3).
+        lengths: Tensor of real point counts, shape (B,).
+        scale: Offset scale to divide by.
+
+    Returns:
+        Tuple ``(x, lengths)`` with ``x`` of shape (B, Tb + 2, 5) where ``Tb`` is
+        the longest drawing in the batch.
+    """
+    lengths = lengths.long()
+    Tb = int(lengths.max())
+    p = points[:, :Tb].float()
+    B = p.size(0)
+    valid = torch.arange(Tb, device=p.device)[None] < lengths[:, None]
+    x = torch.zeros(B, Tb + 2, 5, device=p.device)
     x[:, 0, 2] = 1.0
-    lengths = torch.zeros(B, dtype=torch.long)
-    for i, s in enumerate(seqs):
-        n = len(s)
-        s = torch.from_numpy(np.asarray(s, dtype=np.float32))
-        x[i, 1:n + 1, :2] = s[:, :2]
-        x[i, 1:n + 1, 3] = s[:, 2]
-        x[i, 1:n + 1, 2] = 1 - s[:, 2]
-        x[i, n + 1:, 4] = 1.0
-        lengths[i] = n
+    x[:, 2:Tb + 1, :2] = (p[:, 1:, :2] - p[:, :-1, :2]) / scale
+    x[:, 1:Tb + 1, :2] *= valid[..., None]
+    lift = p[..., 2] * valid
+    x[:, 1:Tb + 1, 3] = lift
+    x[:, 1:Tb + 1, 2] = valid.float() - lift
+    x[:, 1:Tb + 1, 4] = (~valid).float()
+    x[:, Tb + 1, 4] = 1.0
     return x, lengths
 
 
-if __name__ == "__main__":
+def main(argv=None):
+    """Command-line entry point.
+
+    Args:
+        argv: Optional argument list, for testing.
+    """
     ap = argparse.ArgumentParser(description="Download and preprocess Quick, Draw! data.")
+    ap.add_argument("--categories", default="default",
+                    help="'default' (33 subjects), 'all' (345) or a comma-separated list")
+    ap.add_argument("--limit", type=int, default=0, help="use only the first N categories")
     ap.add_argument("--per-class", type=int, default=3000)
-    args = ap.parse_args()
-    print(f"Fetching {args.per_class} drawings x {len(CATEGORIES)} categories from Quick, Draw!")
-    build(args.per_class)
+    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--out", default=PROCESSED)
+    ap.add_argument("--no-cache", action="store_true", help="do not keep raw files in data/raw")
+    args = ap.parse_args(argv)
+    if args.categories == "default":
+        cats = CATEGORIES
+    elif args.categories == "all":
+        cats = all_categories()
+    else:
+        cats = [c.strip() for c in args.categories.split(",") if c.strip()]
+    if args.limit:
+        cats = cats[:args.limit]
+    print(f"Fetching {args.per_class} drawings x {len(cats)} categories from Quick, Draw!", flush=True)
+    build(cats, args.per_class, args.workers, args.out, cache=not args.no_cache)
+
+
+if __name__ == "__main__":
+    main()

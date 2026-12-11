@@ -11,9 +11,10 @@ import sys
 import numpy as np
 
 from .canvas import Canvas, Item
+from .classifier import CLASSIFIER, classify, load_classifier
 from .data import ROOT
 from .font import supported, text_strokes
-from .model import load, sample
+from .model import load, sample_batch
 from .parser import parse
 
 CKPT = os.path.join(ROOT, "checkpoints", "pengpt.pt")
@@ -78,40 +79,49 @@ class PenGPT:
         device: Torch device for inference.
     """
 
-    def __init__(self, ckpt_path=CKPT, temperature=0.25, seed=None, device="cpu"):
+    def __init__(self, ckpt_path=CKPT, temperature=0.25, seed=None, device="cpu",
+                 classifier_path=CLASSIFIER):
         self.model, ckpt = load(ckpt_path, device)
         self.categories = ckpt["categories"]
         self.scale = ckpt["scale"]
         self.max_len = ckpt["max_len"]
+        self.n_train = ckpt.get("n_train")
+        self.per_class = ckpt.get("per_class")
         self.temperature = temperature
         self.rng = np.random.default_rng(seed)
+        self.classifier, self.clf_index = None, {}
+        if classifier_path and os.path.exists(classifier_path):
+            clf, cck = load_classifier(classifier_path, device)
+            if set(self.categories) <= set(cck["categories"]):
+                self.classifier = clf
+                self.clf_index = {c: i for i, c in enumerate(cck["categories"])}
 
-    def draw(self, category, tries=6, good_enough=0.12):
-        """Samples a few drawings and keeps the least scribbly one.
+    def draw(self, category, tries=8):
+        """Draws several attempts at once and keeps the best one.
 
-        Samples that never finish before the length limit are ranked last,
-        since they are usually the model looping.
+        With a classifier, the attempt it most confidently recognizes as the
+        category wins. Without one, the least scribbly attempt wins. Attempts
+        that never finish before the length limit are ranked last, since they
+        are usually the model looping.
 
         Args:
             category: Category name to draw.
-            tries: Maximum attempts.
-            good_enough: Stop early once a sample scores at or below this.
+            tries: Number of attempts.
 
         Returns:
             List of (N, 2) strokes.
         """
         idx = self.categories.index(category)
-        best, best_score = [], float("inf")
-        for _ in range(tries):
-            strokes = sample(self.model, idx, self.scale, self.temperature, self.max_len, self.rng)
-            score = scribble_score(strokes)
-            if sum(len(s) for s in strokes) >= self.max_len:
-                score += 1.0
-            if score < best_score:
-                best, best_score = strokes, score
-            if score <= good_enough:
-                break
-        return best
+        drawings = sample_batch(self.model, idx, tries, self.scale, self.temperature,
+                                self.max_len, self.rng)
+        scores = np.array([scribble_score(d) for d in drawings])
+        if self.classifier is not None:
+            probs = classify(self.classifier, drawings)[:, self.clf_index[category]]
+            scores = -probs + 0.5 * np.maximum(scores - 0.2, 0)
+        runaway = np.array([sum(len(s) for s in d) >= self.max_len for d in drawings])
+        scores = np.where(runaway, scores + 1.0, scores)
+        scores = np.where(np.isfinite(scores), scores, 1e9)
+        return drawings[int(np.argmin(scores))]
 
     def items_for(self, requests):
         """Creates canvas items for parsed requests.
@@ -145,8 +155,10 @@ def describe(requests):
     for r in requests:
         if r.kind == "text":
             parts.append(f'the words "{r.value}"')
+        elif r.value.lower().startswith("the "):
+            parts.append(("the " + r.value[4:]) if r.count == 1 else f"{r.count} × {r.value[4:]}")
         elif r.count == 1:
-            parts.append(("an " if r.value[0] in "aeiou" else "a ") + r.value)
+            parts.append(("an " if r.value[0].lower() in "aeiou" else "a ") + r.value)
         else:
             plural = r.value + ("es" if r.value.endswith(("sh", "ch", "x", "s")) else "s")
             parts.append(f"{r.count} {plural}")

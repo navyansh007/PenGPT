@@ -7,6 +7,7 @@ Example:
 import difflib
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 NUMBERS = {
     "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
@@ -25,7 +26,17 @@ ALIASES = {
     "ring": "circle", "ellipse": "circle", "oval": "circle", "wave": "squiggle",
     "curve": "squiggle", "wiggle": "squiggle", "squiggly": "squiggle", "zig": "zigzag",
     "stroke": "line", "straight": "line", "crescent": "moon", "watch": "clock",
-    "brolly": "umbrella", "fishes": "fish",
+    "brolly": "umbrella", "fishes": "fish", "bike": "bicycle", "teddy": "teddy-bear",
+    "teddy bear": "teddy-bear", "tshirt": "t-shirt", "shirt": "t-shirt", "eiffel": "The Eiffel Tower",
+    "eiffel tower": "The Eiffel Tower", "great wall": "The Great Wall of China",
+    "mona lisa": "The Mona Lisa", "ufo": "flying saucer", "glasses": "eyeglasses",
+    "spectacles": "eyeglasses", "tv": "television", "bunny": "rabbit", "phone": "cell phone",
+    "mobile": "cell phone", "lamp": "floor lamp", "bulb": "light bulb", "ball": "soccer ball",
+    "football": "soccer ball", "hotdog": "hot dog", "icecream": "ice cream", "burger": "hamburger",
+    "balloon": "hot air balloon", "chopper": "helicopter", "spaceship": "flying saucer",
+    "lightbulb": "light bulb", "kangaroos": "kangaroo", "mice": "mouse",
+    "sheeps": "sheep", "octopi": "octopus", "cactuses": "cactus",
+    "cacti": "cactus", "leaves": "leaf", "knives": "knife",
 }
 STOPWORDS = set("""
 draw sketch make create show give paint doodle me please can you could would i want like
@@ -90,21 +101,53 @@ def _singular(word):
     return out
 
 
-def _lookup(phrase, categories):
+def normalize(name):
+    """Turns a category name into lowercase words without punctuation.
+
+    A leading "the" is dropped, so "The Eiffel Tower" becomes "eiffel tower"
+    and "teddy-bear" becomes "teddy bear".
+
+    Args:
+        name: Category name or user phrase.
+
+    Returns:
+        Normalized string.
+    """
+    words = re.findall(r"[a-z0-9]+", name.lower())
+    if len(words) > 1 and words[0] == "the":
+        words = words[1:]
+    return " ".join(words)
+
+
+@lru_cache(maxsize=8)
+def _index(categories):
+    """Maps normalized names to category names.
+
+    Args:
+        categories: Tuple of category names.
+
+    Returns:
+        Dictionary from normalized name to the original name.
+    """
+    return {normalize(c): c for c in categories}
+
+
+def _lookup(phrase, index):
     """Resolves a phrase to a category name.
 
     Args:
-        phrase: One to three lowercase words.
-        categories: Known category names.
+        phrase: One to five lowercase words.
+        index: Mapping from :func:`_index`.
 
     Returns:
         The category name, or None.
     """
     for cand in _singular(phrase):
-        if cand in categories:
-            return cand
-        if cand in ALIASES and ALIASES[cand] in categories:
-            return ALIASES[cand]
+        if cand in index:
+            return index[cand]
+        alias = ALIASES.get(cand)
+        if alias and normalize(alias) in index:
+            return index[normalize(alias)]
     return None
 
 
@@ -123,7 +166,7 @@ def parse(message, categories):
     Returns:
         A :class:`Parsed` result.
     """
-    cats = set(categories)
+    index = _index(tuple(categories))
     result = Parsed()
     msg = message.strip()
     low = msg.lower()
@@ -159,16 +202,16 @@ def parse(message, categories):
             i += 1
             continue
         match, used = None, 1
-        for n in (3, 2, 1):
+        for n in (5, 4, 3, 2, 1):
             if i + n <= len(words):
-                match = _lookup(" ".join(words[i:i + n]), cats)
+                match = _lookup(" ".join(words[i:i + n]), index)
                 if match:
                     used = n
                     break
         if match is None and w not in STOPWORDS and len(w) > 2:
-            close = difflib.get_close_matches(w, list(cats), n=1, cutoff=0.8)
+            close = difflib.get_close_matches(w, list(index), n=1, cutoff=0.8)
             if close:
-                match = _lookup(close[0], cats)
+                match = index[close[0]]
             elif w not in SIZES and w not in NUMBERS:
                 result.unknown.append(w)
         if match and match != "line" and i + used < len(words) and words[i + used] in SUFFIX_WORDS:

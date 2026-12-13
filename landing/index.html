@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PenGPT</title>
+    <meta name="description" content="A small neural network I trained from scratch that draws things with a pen, one stroke at a time." />
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="masthead grid">
+        <span class="label col-3">PenGPT / Nº 001</span>
+        <span class="label col-3">Generative pen drawing</span>
+        <span class="label col-3">13.3M parameters · 33 subjects</span>
+        <a class="label col-3 masthead__link" data-space href="#">Open the chat ↗</a>
+      </header>
+
+      <section class="hero grid">
+        <h1 class="hero__title">PenGPT<span class="red">.</span></h1>
+
+        <figure class="hero__figure">
+          <div class="frame">
+            <span class="corner corner--tl">Fig. 01</span>
+            <span class="corner corner--tr">Pen down <i class="status-dot status-dot--live"></i></span>
+            <svg id="hero-drawing" class="drawing" aria-label="A house, two trees, a sun and the word home, drawn by PenGPT"></svg>
+          </div>
+          <figcaption class="caption">
+            <span class="label">You</span>
+            <span id="hero-prompt" class="mono"></span>
+          </figcaption>
+        </figure>
+
+        <div class="hero__text">
+          <p class="hero__lede">
+            A small neural network that draws with a pen. You tell it what you want and it sketches it
+            one stroke at a time.
+          </p>
+          <p class="hero__meta mono">
+            LSTM + mixture density network<br />
+            Trained from scratch in PyTorch<br />
+            No external AI services
+          </p>
+          <div class="buttons">
+            <a class="btn btn--red" data-space href="#">Try it <span aria-hidden="true">↗</span></a>
+            <a class="btn" href="#how">How it works</a>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="examples">
+        <h2 class="section-head"><span class="section-head__num">01</span> Examples</h2>
+        <p class="section-intro">
+          Straight out of the model. Nothing was drawn by hand or touched up.
+        </p>
+        <ol id="gallery" class="cells"></ol>
+      </section>
+
+      <section class="section" id="how">
+        <h2 class="section-head"><span class="section-head__num">02</span> How it works</h2>
+        <div class="method grid">
+          <article>
+            <p class="stat">2.3M</p>
+            <h3>Drawings</h3>
+            <p>Sketches from Google's Quick, Draw! dataset, 70,000 per subject, stored as pen strokes instead of pixels.</p>
+          </article>
+          <article>
+            <p class="stat red">13.3M</p>
+            <h3>Parameters</h3>
+            <p>A 2-layer LSTM predicts every pen movement as a mixture of Gaussians, plus when to lift the pen or stop.</p>
+          </article>
+          <article>
+            <p class="stat">8×</p>
+            <h3>Attempts</h3>
+            <p>Each object is drawn 8 times and a small CNN trained on real sketches keeps the most recognizable one.</p>
+          </article>
+          <article>
+            <p class="stat">A-Z</p>
+            <h3>Lettering</h3>
+            <p>Words are written with a single-stroke alphabet made of lines and arcs, with a bit of hand wobble.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="section" id="subjects">
+        <h2 class="section-head"><span class="section-head__num">03</span> What it can draw</h2>
+        <ol id="subject-list" class="subjects"></ol>
+      </section>
+
+      <section class="cta">
+        <h2 class="cta__title">Try it<span class="red">.</span></h2>
+        <div class="cta__text">
+          <p>Ask for a few things, like "draw a cat, a fish and a butterfly" or "write hello".</p>
+          <a class="btn btn--red btn--big" data-space href="#">Open the chat <span aria-hidden="true">↗</span></a>
+          <p class="note">It runs on a free Hugging Face Space, so if nobody used it for a while the first load can take up to a minute.</p>
+        </div>
+      </section>
+
+      <footer class="footer grid">
+        <span class="label col-6">PenGPT. A learning project, built from scratch in PyTorch.</span>
+        <span class="label col-6 footer__right">
+          Training data:
+          <a href="https://github.com/googlecreativelab/quickdraw-dataset" target="_blank" rel="noreferrer">Quick, Draw! dataset</a>
+          (CC BY 4.0)
+        </span>
+      </footer>
+    </div>
+
+    <script src="config.js"></script>
+    <script src="main.js"></script>
+  </body>
+</html>

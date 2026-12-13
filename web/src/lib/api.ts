@@ -14,32 +14,34 @@ export interface Drawing {
 }
 
 export interface ChatResponse extends Drawing {
-  session: string
   reply: string
 }
 
-export interface Info {
-  categories: string[]
-  parameters: number
-  temperature: number
+const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
+const pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>()
+let nextId = 1
+
+worker.onmessage = (e) => {
+  const job = pending.get(e.data.id)
+  if (!job) return
+  pending.delete(e.data.id)
+  if (e.data.error) job.reject(new Error(e.data.error))
+  else job.resolve(e.data)
 }
 
-export async function getInfo(): Promise<Info> {
-  const res = await fetch('/api/info')
-  if (!res.ok) throw new Error(`Server returned ${res.status}`)
-  return res.json()
-}
-
-export async function sendMessage(
-  session: string,
-  message: string,
-  temperature: number,
-): Promise<ChatResponse> {
-  const res = await fetch('/api/chat', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ session, message, temperature }),
+function ask<T>(message: string | null, temperature = 0.25): Promise<T> {
+  const id = nextId++
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject })
+    worker.postMessage({ id, message, temperature, base: new URL('.', location.href).href })
   })
-  if (!res.ok) throw new Error(`Server returned ${res.status}`)
-  return res.json()
+}
+
+// resolves once the model files are downloaded and loaded
+export function loadModel(): Promise<{ categories: string[] }> {
+  return ask(null)
+}
+
+export function sendMessage(message: string, temperature: number): Promise<ChatResponse> {
+  return ask(message, temperature)
 }

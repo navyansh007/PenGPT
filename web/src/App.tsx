@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChatPanel, type Message } from './components/ChatPanel'
 import { Sketchpad } from './components/Sketchpad'
-import { getInfo, sendMessage, type Drawing } from './lib/api'
+import { loadModel, sendMessage, type Drawing } from './lib/api'
 import { downloadPng } from './lib/download'
 
 const EMPTY: Drawing = { width: 640, height: 400, items: [] }
@@ -11,16 +11,10 @@ const WELCOME: Message = {
   text: 'Hi! I draw things with a pen. Tell me what to draw, or ask me to write something.',
 }
 
-function newSession(): string {
-  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
-    ? crypto.randomUUID().replace(/-/g, '')
-    : Math.random().toString(36).slice(2)
-}
-
 export default function App() {
-  const session = useRef(newSession())
   const nextId = useRef(1)
-  const [offline, setOffline] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
   const [messages, setMessages] = useState<Message[]>([WELCOME])
   const [drawing, setDrawing] = useState<Drawing>(EMPTY)
   const [figure, setFigure] = useState(1)
@@ -33,9 +27,9 @@ export default function App() {
   }, [drawing])
 
   useEffect(() => {
-    getInfo()
-      .then((info) => setTemperature(info.temperature))
-      .catch(() => setOffline(true))
+    loadModel()
+      .then(() => setLoading(false))
+      .catch(() => setFailed(true))
   }, [])
 
   const push = (role: Message['role'], text: string) =>
@@ -47,18 +41,15 @@ export default function App() {
       push('user', text)
       setBusy(true)
       try {
-        const res = await sendMessage(session.current, text, temperature)
-        session.current = res.session
+        const res = await sendMessage(text, temperature)
         push('bot', res.reply)
         const prevIds = new Set(drawingRef.current.items.map((it) => it.id))
         if (prevIds.size && res.items.length && !res.items.some((it) => prevIds.has(it.id))) {
           setFigure((f) => f + 1)
         }
         setDrawing(res.items.length ? res : EMPTY)
-        setOffline(false)
       } catch {
-        push('bot', "Couldn't reach the server. Is it running?")
-        setOffline(true)
+        push('bot', 'Something went wrong while drawing. Try reloading the page.')
       } finally {
         setBusy(false)
       }
@@ -79,8 +70,8 @@ export default function App() {
           PenGPT<span className="brand__dot">.</span>
         </h1>
         <span className="label topbar__status">
-          <i className={`status-dot${offline ? ' status-dot--off' : busy ? ' status-dot--live' : ''}`} />
-          {offline ? 'Server offline' : busy ? 'Drawing' : 'Online'}
+          <i className={`status-dot${failed ? ' status-dot--off' : busy || loading ? ' status-dot--live' : ''}`} />
+          {failed ? 'Model failed to load' : loading ? 'Loading model' : busy ? 'Drawing' : 'Ready'}
         </span>
       </header>
 

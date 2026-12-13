@@ -24,14 +24,12 @@ export interface Info {
   temperature: number
 }
 
-/** Fetches the list of drawable subjects and model facts. */
 export async function getInfo(): Promise<Info> {
   const res = await fetch('/api/info')
   if (!res.ok) throw new Error(`Server returned ${res.status}`)
   return res.json()
 }
 
-/** Sends one chat message and returns the reply with the updated drawing. */
 export async function sendMessage(
   session: string,
   message: string,

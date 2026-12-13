@@ -12,7 +12,7 @@ const PEN_PX = 2.4
 const STROKE_PAUSE_MS = 70
 const MAX_ANIMATION_MS = 7000
 
-/** Shows the drawing as SVG and animates newly added strokes like a moving pen. */
+// shows the drawing as SVG and animates new strokes like a moving pen
 export function Sketchpad({ drawing, figure, busy }: Props) {
   const svgRef = useRef<SVGSVGElement>(null)
   const dotRef = useRef<SVGCircleElement>(null)
@@ -113,7 +113,7 @@ export function Sketchpad({ drawing, figure, busy }: Props) {
         {empty && (
           <div className="sketchpad__empty">
             <p>Nothing drawn yet.</p>
-            <p className="sketchpad__hint">Ask for a subject on the left, or pick one from the index below.</p>
+            <p className="sketchpad__hint">Tell me what to draw in the chat.</p>
           </div>
         )}
         <svg

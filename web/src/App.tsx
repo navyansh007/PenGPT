@@ -1,15 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChatPanel, type Message } from './components/ChatPanel'
 import { Sketchpad } from './components/Sketchpad'
-import { SubjectIndex } from './components/SubjectIndex'
-import { getInfo, sendMessage, type Drawing, type Info } from './lib/api'
+import { getInfo, sendMessage, type Drawing } from './lib/api'
 import { downloadPng } from './lib/download'
 
 const EMPTY: Drawing = { width: 640, height: 400, items: [] }
 const WELCOME: Message = {
   id: 0,
   role: 'bot',
-  text: 'Hello. I am a small neural network that draws with a pen. Tell me what to draw, or ask me to write something.',
+  text: 'Hi! I draw things with a pen. Tell me what to draw, or ask me to write something.',
 }
 
 function newSession(): string {
@@ -18,18 +17,9 @@ function newSession(): string {
     : Math.random().toString(36).slice(2)
 }
 
-function formatParams(n: number): string {
-  return n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : `${Math.round(n / 1e3)}K`
-}
-
-function article(word: string): string {
-  return /^[aeiou]/i.test(word) ? 'an' : 'a'
-}
-
 export default function App() {
   const session = useRef(newSession())
   const nextId = useRef(1)
-  const [info, setInfo] = useState<Info | null>(null)
   const [offline, setOffline] = useState(false)
   const [messages, setMessages] = useState<Message[]>([WELCOME])
   const [drawing, setDrawing] = useState<Drawing>(EMPTY)
@@ -37,7 +27,6 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const [temperature, setTemperature] = useState(0.25)
   const drawingRef = useRef(drawing)
-  const canvasRef = useRef<HTMLElement>(null)
 
   useEffect(() => {
     drawingRef.current = drawing
@@ -45,10 +34,7 @@ export default function App() {
 
   useEffect(() => {
     getInfo()
-      .then((i) => {
-        setInfo(i)
-        setTemperature(i.temperature)
-      })
+      .then((info) => setTemperature(info.temperature))
       .catch(() => setOffline(true))
   }, [])
 
@@ -71,7 +57,7 @@ export default function App() {
         setDrawing(res.items.length ? res : EMPTY)
         setOffline(false)
       } catch {
-        push('bot', 'I could not reach the drawing server. Please try again in a moment.')
+        push('bot', "Couldn't reach the server. Is it running?")
         setOffline(true)
       } finally {
         setBusy(false)
@@ -84,44 +70,22 @@ export default function App() {
     if (drawing.items.length) downloadPng(drawing, `pengpt-fig-${String(figure).padStart(2, '0')}.png`)
   }
 
-  const categories = info?.categories ?? []
-  const params = info ? formatParams(info.parameters) : '—'
   const hasDrawing = drawing.items.length > 0
 
   return (
     <div className="page">
-      <header className="masthead grid">
-        <span className="label col-3">PenGPT / Nº 001</span>
-        <span className="label col-3">Generative pen drawing</span>
-        <span className="label col-3">{params} parameters · {categories.length || '—'} subjects</span>
-        <span className="label col-3 masthead__status">
+      <header className="topbar">
+        <h1 className="brand">
+          PenGPT<span className="brand__dot">.</span>
+        </h1>
+        <span className="label topbar__status">
           <i className={`status-dot${offline ? ' status-dot--off' : busy ? ' status-dot--live' : ''}`} />
           {offline ? 'Server offline' : busy ? 'Drawing' : 'Online'}
         </span>
       </header>
 
-      <section className="hero grid">
-        <h1 className="hero__title">
-          PenGPT<span className="hero__mark" aria-hidden>.</span>
-        </h1>
-        <p className="hero__lede">
-          A tiny neural network that draws with a pen. Ask it for objects, shapes and words, and it sketches
-          them one stroke at a time.
-        </p>
-        <p className="hero__meta mono">
-          LSTM + Mixture density network
-          <br />
-          Trained from scratch in PyTorch
-          <br />
-          No external AI services
-        </p>
-      </section>
-
       <main className="studio grid">
-        <section className="studio__prompt" aria-labelledby="s-prompt">
-          <h2 id="s-prompt" className="section-head">
-            <span className="section-head__num">01</span> Prompt
-          </h2>
+        <section className="studio__prompt">
           <ChatPanel
             messages={messages}
             busy={busy}
@@ -131,10 +95,7 @@ export default function App() {
           />
         </section>
 
-        <section className="studio__canvas" aria-labelledby="s-canvas" ref={canvasRef}>
-          <h2 id="s-canvas" className="section-head">
-            <span className="section-head__num">02</span> Canvas
-          </h2>
+        <section className="studio__canvas">
           <Sketchpad drawing={drawing} figure={figure} busy={busy} />
           <div className="toolbar">
             <button className="btn" onClick={() => send('undo')} disabled={busy || !hasDrawing}>
@@ -149,63 +110,6 @@ export default function App() {
           </div>
         </section>
       </main>
-
-      <section className="subjects" aria-labelledby="s-subjects">
-        <div className="grid">
-          <h2 id="s-subjects" className="section-head col-12">
-            <span className="section-head__num">03</span> Index of subjects
-          </h2>
-        </div>
-        <SubjectIndex
-          categories={categories}
-          busy={busy}
-          onPick={(name) => {
-            canvasRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-            send(`draw ${article(name)} ${name}`)
-          }}
-        />
-      </section>
-
-      <section className="method" aria-labelledby="s-method">
-        <div className="grid">
-          <h2 id="s-method" className="section-head col-12">
-            <span className="section-head__num">04</span> Method
-          </h2>
-        </div>
-        <div className="method__grid grid">
-          <article>
-            <p className="stat">100k</p>
-            <h3>Drawings</h3>
-            <p>Hand-drawn sketches from Google’s Quick, Draw! dataset, 3,000 for each subject, stored as pen strokes.</p>
-          </article>
-          <article>
-            <p className="stat">{params}</p>
-            <h3>Parameters</h3>
-            <p>A class-conditioned LSTM predicts every pen movement as a mixture of Gaussians, plus when to lift the pen.</p>
-          </article>
-          <article>
-            <p className="stat">6×</p>
-            <h3>Attempts</h3>
-            <p>Each object is sampled up to six times. The attempt with the least tangled line is kept.</p>
-          </article>
-          <article>
-            <p className="stat">A–Z</p>
-            <h3>Lettering</h3>
-            <p>Words are written with a single-stroke alphabet built from lines and arcs, with a slight hand wobble.</p>
-          </article>
-        </div>
-      </section>
-
-      <footer className="footer grid">
-        <span className="label col-6">PenGPT — built from scratch in PyTorch.</span>
-        <span className="label col-6 footer__right">
-          Training data:{' '}
-          <a href="https://github.com/googlecreativelab/quickdraw-dataset" target="_blank" rel="noreferrer">
-            Quick, Draw! dataset
-          </a>{' '}
-          (CC BY 4.0)
-        </span>
-      </footer>
     </div>
   )
 }

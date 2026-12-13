@@ -16,17 +16,17 @@ interface Props {
 
 const SUGGESTIONS = [
   'Draw a house, a tree and a sun',
-  'Draw three small stars and a big moon',
-  'Draw a sailboat and write "bon voyage"',
   'Draw a cat, a fish and a butterfly',
+  'Draw a sailboat and write "bon voyage"',
+  'What can you draw?',
 ]
 
-/** Chat log, prompt input, example prompts and the creativity control. */
 export function ChatPanel({ messages, busy, temperature, onTemperature, onSend }: Props) {
   const [text, setText] = useState('')
   const logRef = useRef<HTMLOListElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const typed = useRef(false)
+  const started = messages.some((m) => m.role === 'user')
 
   useEffect(() => {
     if (!busy && typed.current) {
@@ -55,7 +55,7 @@ export function ChatPanel({ messages, busy, temperature, onTemperature, onSend }
         {messages.map((m, i) => (
           <li key={m.id} className={`chat__msg chat__msg--${m.role}`}>
             <span className="label">
-              {String(i + 1).padStart(2, '0')} — {m.role === 'user' ? 'You' : 'PenGPT'}
+              {String(i + 1).padStart(2, '0')} / {m.role === 'user' ? 'You' : 'PenGPT'}
             </span>
             <p>{m.text}</p>
           </li>
@@ -88,18 +88,20 @@ export function ChatPanel({ messages, busy, temperature, onTemperature, onSend }
         </div>
       </form>
 
-      <div className="chat__suggest">
-        <span className="label">Try</span>
-        <ul>
-          {SUGGESTIONS.map((s) => (
-            <li key={s}>
-              <button type="button" className="link" onClick={() => onSend(s)} disabled={busy}>
-                {s}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </div>
+      {!started && (
+        <div className="chat__suggest">
+          <span className="label">Try</span>
+          <ul>
+            {SUGGESTIONS.map((s) => (
+              <li key={s}>
+                <button type="button" className="link" onClick={() => onSend(s)} disabled={busy}>
+                  {s}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="chat__temp">
         <label htmlFor="temp" className="label">Creativity</label>

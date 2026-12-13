@@ -127,11 +127,13 @@ def fetch_category(job):
     points = np.zeros((n, max_len, 3), dtype=np.uint8)
     lengths = np.zeros(n, dtype=np.int16)
     kept, out = 0, None
-    if cache and not os.path.exists(os.path.join(RAW_DIR, f"{category}.ndjson")):
+    path = os.path.join(RAW_DIR, f"{category}.ndjson")
+    lines = _lines(category, cache)
+    if cache and not os.path.exists(path):
         os.makedirs(RAW_DIR, exist_ok=True)
-        out = open(os.path.join(RAW_DIR, f"{category}.ndjson"), "wb")
+        out = open(path + ".part", "wb")
     try:
-        for line in _lines(category, cache):
+        for line in lines:
             rec = json.loads(line)
             if not rec.get("recognized", True):
                 continue
@@ -145,6 +147,10 @@ def fetch_category(job):
                 out.write(json.dumps({"drawing": rec["drawing"]}).encode() + b"\n")
             if kept >= n:
                 break
+        if out:
+            out.close()
+            os.replace(path + ".part", path)
+            out = None
     finally:
         if out:
             out.close()

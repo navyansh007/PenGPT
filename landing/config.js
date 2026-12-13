@@ -1,2 +1,2 @@
 // url of the chat app
-const SPACE_URL = 'https://YOUR-USERNAME-pengpt.hf.space'
+const SPACE_URL = 'https://navyansh007-pengpt.static.hf.space'

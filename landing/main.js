@@ -12,9 +12,6 @@ document.querySelectorAll('[data-space]').forEach((a) => {
   a.rel = 'noreferrer'
 })
 
-// wake up the space early so the chat loads faster
-fetch(SPACE_URL + '/healthz', { mode: 'no-cors' }).catch(() => {})
-
 function pad(n) {
   return String(n).padStart(3, '0')
 }

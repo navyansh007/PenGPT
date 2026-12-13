@@ -14,9 +14,10 @@ PenGPT: Here you go: a house, 2 trees, a sun and the words "home".
 
 | Part | File | What it does |
 |---|---|---|
-| Dataset | `pengpt/data.py` | Streams 3,000 drawings per category from Google's [Quick, Draw!](https://github.com/googlecreativelab/quickdraw-dataset) dataset (33 categories, about 100k drawings). Every drawing is a sequence of hand-drawn pen strokes. |
-| Model | `pengpt/model.py` | A class-conditioned LSTM (about 1.3M parameters, 5 MB). At each step it predicts the next pen move `(dx, dy)` as a mixture of Gaussians and whether the pen stays down, lifts or finishes. This is the decoder half of Sketch-RNN. |
-| Training | `pengpt/train.py` | Trains on CPU, CUDA or Apple MPS. One epoch takes about 70 s on an M-series Mac with MPS. |
+| Dataset | `pengpt/data.py` | Streams drawings from Google's [Quick, Draw!](https://github.com/googlecreativelab/quickdraw-dataset) dataset (33 categories; the shipped model uses 70,000 per category, 2.3M in total). Every drawing is a sequence of hand-drawn pen strokes. |
+| Model | `pengpt/model.py` | A class-conditioned 2-layer LSTM (1024 units, 20 mixture components, 13.3M parameters). At each step it predicts the next pen move `(dx, dy)` as a mixture of Gaussians and whether the pen stays down, lifts or finishes. This is the decoder half of Sketch-RNN. |
+| Training | `pengpt/train.py` | Trains on CPU, CUDA (mixed precision) or Apple MPS, with an optional time budget and resume. |
+| Judge | `pengpt/classifier.py`, `pengpt/evaluate.py` | A small CNN trained on real sketches (96% top-1). It picks the best of several attempts and measures how recognizable generated drawings are. |
 | Text | `pengpt/primitives.py`, `pengpt/font.py` | Writes letters, digits and punctuation with line and arc primitives plus a hand wobble. |
 | Canvas | `pengpt/canvas.py` | Lays drawings out in rows with text below. Renders to PNG and to a braille preview in the terminal. |
 | Chat | `pengpt/parser.py`, `pengpt/chat.py` | A rule-based parser that reads counts, sizes, aliases, plurals, typos and quoted text, plus the command-line chatbot. |
@@ -34,12 +35,25 @@ python3 -m venv .venv
 .venv/bin/python -m pengpt.train           # train (~35 min on Apple MPS)
 ```
 
-A trained checkpoint is included at `checkpoints/pengpt.pt` (30 epochs on a Kaggle GPU, validation
-loss 0.32), so you can skip the last two steps.
+Trained checkpoints are included, so you can skip the last two steps:
 
-When drawing, PenGPT samples up to 6 candidates per object and keeps the one with the lowest scribble
-score (the share of the pen path bunched into one small area). This filters out the tangled loops
-the model sometimes produces.
+- `checkpoints/pengpt.pt`: the generator, trained for 26 epochs on 70,000 drawings per category on a
+  Colab GPU (about 1 h on an A100), stored in fp16 (27 MB).
+- `checkpoints/classifier.pt`: the sketch classifier, 96.1% top-1 on real sketches.
+
+To reproduce them:
+
+```bash
+.venv/bin/python -m pengpt.data --per-class 70000 --workers 16 --no-cache --out data/full.pt
+.venv/bin/python -m pengpt.classifier --data data/full.pt --per-class 10000 --val-per-class 300 --epochs 12 --width 48
+.venv/bin/python -m pengpt.train --data data/full.pt --hidden 1024 --layers 2 --n-mix 20 --dropout 0.1 \
+    --batch 256 --epochs 26
+.venv/bin/python -m pengpt.evaluate --per-class 48
+```
+
+The classifier recognizes 98% of single generated drawings (the old 1-layer, 3,000-per-category
+model scored 83%). When drawing, PenGPT samples 8 attempts per object at once and keeps the one the
+classifier recognizes most confidently; without a classifier it keeps the least scribbly one.
 
 ## Training on a free Kaggle GPU
 

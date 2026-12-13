@@ -8,35 +8,72 @@ import torch
 
 from pengpt.canvas import Canvas, Item
 from pengpt.chat import PenGPT, Session, describe, scribble_score
-from pengpt.data import CATEGORIES, drawing_to_stroke3, to_stroke5
+from pengpt.classifier import SketchClassifier, classify, rasterize
+from pengpt.data import CATEGORIES, drawing_to_points, points_to_strokes, stroke5_batch
+from pengpt.evaluate import evaluate
 from pengpt.font import GLYPHS, supported, text_strokes
 from pengpt.model import PenGPT as Model
-from pengpt.model import loss_fn, sample, stroke3_to_strokes
-from pengpt.parser import Request, parse
+from pengpt.model import loss_fn, sample, sample_batch, stroke3_to_strokes
+from pengpt.parser import Request, normalize, parse
 from pengpt.primitives import arc, line, parse as parse_spec, wobble
+from pengpt.train import bucket_batches
+
+
+def tiny_dataset(path, categories, n_per_class=6, seed=0):
+    """Writes a small random dataset in the compact format.
+
+    Args:
+        path: Output ``.pt`` path.
+        categories: Category names.
+        n_per_class: Drawings per category.
+        seed: Random seed.
+    """
+    rng = np.random.default_rng(seed)
+    n = len(categories) * n_per_class
+    points = np.zeros((n, 20, 3), dtype=np.uint8)
+    lengths = rng.integers(3, 20, n).astype(np.int16)
+    for i, L in enumerate(lengths):
+        points[i, :L, :2] = rng.integers(0, 256, (L, 2))
+        points[i, :L, 2] = rng.random(L) < 0.2
+        points[i, L - 1, 2] = 1
+    labels = np.repeat(np.arange(len(categories)), n_per_class).astype(np.int16)
+    torch.save({"points": torch.from_numpy(points), "lengths": torch.from_numpy(lengths),
+                "labels": torch.from_numpy(labels), "categories": list(categories),
+                "scale": 40.0, "max_len": 20, "per_class": n_per_class}, path)
 
 
 class TestData(unittest.TestCase):
-    """Tests for stroke format conversion."""
+    """Tests for the compact data format."""
 
-    def test_stroke3_roundtrip(self):
-        """Converting to stroke-3 and back recovers the strokes up to translation."""
+    def test_points_roundtrip(self):
+        """Drawings survive conversion to points and back to strokes."""
         drawing = [[[10, 20, 30], [5, 5, 40]], [[50, 60], [70, 80]]]
-        s3 = drawing_to_stroke3(drawing)
-        self.assertEqual(s3.shape, (5, 3))
-        self.assertEqual(list(s3[:, 2]), [0, 0, 1, 0, 1])
-        strokes = stroke3_to_strokes(s3)
+        p = drawing_to_points(drawing)
+        self.assertEqual(p.dtype, np.uint8)
+        self.assertEqual(list(p[:, 2]), [0, 0, 1, 0, 1])
+        strokes = points_to_strokes(p)
         self.assertEqual(len(strokes), 2)
-        np.testing.assert_allclose(strokes[1][-1] - strokes[0][0], [50, 75])
+        np.testing.assert_allclose(strokes[1][-1], [60, 80])
 
-    def test_stroke5_padding(self):
-        """Padding adds a start token and end-of-drawing rows."""
-        x, lengths = to_stroke5([np.array([[1, 2, 0], [3, 4, 1]], np.float32)], 4)
-        self.assertEqual(tuple(x.shape), (1, 5, 5))
-        self.assertEqual(lengths.item(), 2)
+    def test_stroke5_batch(self):
+        """Batches start with a start token, hold offsets and end with end tokens."""
+        pts = torch.zeros(2, 6, 3, dtype=torch.uint8)
+        pts[0, :3] = torch.tensor([[10, 10, 0], [20, 10, 0], [20, 30, 1]], dtype=torch.uint8)
+        pts[1, :2] = torch.tensor([[0, 0, 0], [5, 5, 1]], dtype=torch.uint8)
+        x, lengths = stroke5_batch(pts, torch.tensor([3, 2]), 10.0)
+        self.assertEqual(tuple(x.shape), (2, 5, 5))
         self.assertEqual(x[0, 0, 2].item(), 1)
-        self.assertEqual(x[0, 2, 3].item(), 1)
-        self.assertEqual(x[0, 3:, 4].sum().item(), 2)
+        np.testing.assert_allclose(x[0, 1:4, :2].numpy(), [[0, 0], [1, 0], [0, 2]])
+        self.assertEqual(x[0, 3, 3].item(), 1)
+        self.assertEqual(x[0, 4, 4].item(), 1)
+        np.testing.assert_allclose(x[1, 3:, 4].numpy(), [1, 1])
+        np.testing.assert_allclose(x[1, 3:, :2].numpy(), 0)
+
+    def test_bucket_batches_cover_everything(self):
+        """Length bucketing returns every index exactly once."""
+        lengths = np.random.default_rng(0).integers(2, 100, 1000)
+        batches = bucket_batches(lengths, 64, np.random.default_rng(1))
+        self.assertEqual(sorted(np.concatenate(batches).tolist()), list(range(1000)))
 
 
 class TestModel(unittest.TestCase):
@@ -47,19 +84,59 @@ class TestModel(unittest.TestCase):
         self.model = Model(3, emb=8, hidden=16, n_mix=2)
 
     def test_forward_and_loss(self):
-        """The loss is finite and backpropagates."""
-        x, lengths = to_stroke5([np.random.randn(6, 3).astype(np.float32).clip(0, 1)] * 2, 8)
-        y, _ = self.model(x[:, :-1], torch.tensor([0, 2]))
-        self.assertEqual(tuple(y.shape), (2, 8, 6 * 2 + 3))
-        loss, _, _ = loss_fn(self.model, y, x[:, 1:], lengths)
-        self.assertTrue(torch.isfinite(loss))
-        loss.backward()
+        """The loss is finite and backpropagates, also with stacked layers."""
+        pts = torch.randint(0, 255, (2, 8, 3), dtype=torch.uint8)
+        pts[..., 2] = pts[..., 2] % 2
+        x, lengths = stroke5_batch(pts, torch.tensor([8, 5]), 30.0)
+        for model in (self.model, Model(3, emb=8, hidden=16, n_mix=2, layers=2, dropout=0.1)):
+            y, _ = model(x[:, :-1], torch.tensor([0, 2]))
+            self.assertEqual(tuple(y.shape), (2, 9, 6 * 2 + 3))
+            loss, _, _ = loss_fn(model, y, x[:, 1:], lengths)
+            self.assertTrue(torch.isfinite(loss))
+            loss.backward()
 
     def test_sample(self):
-        """Sampling returns a list of 2D point arrays."""
-        strokes = sample(self.model, 1, 30.0, max_len=20, rng=np.random.default_rng(0))
-        for s in strokes:
+        """Sampling returns lists of 2D point arrays, singly and in batches."""
+        rng = np.random.default_rng(0)
+        for s in sample(self.model, 1, 30.0, max_len=20, rng=rng):
             self.assertEqual(s.shape[1], 2)
+        batch = sample_batch(self.model, [0, 1, 2], 3, 30.0, max_len=20, rng=rng)
+        self.assertEqual(len(batch), 3)
+
+    def test_stroke3_to_strokes(self):
+        """Offsets are accumulated and split at pen lifts."""
+        s3 = np.array([[0, 0, 0], [1, 0, 1], [0, 2, 0], [1, 0, 1]], dtype=float)
+        strokes = stroke3_to_strokes(s3)
+        self.assertEqual(len(strokes), 2)
+        np.testing.assert_allclose(strokes[1][-1], [2, 2])
+
+
+class TestClassifier(unittest.TestCase):
+    """Tests for rasterization and the sketch classifier."""
+
+    def test_rasterize_fits_drawing(self):
+        """Any drawing is scaled into the image with ink on it."""
+        img = rasterize([line(0, 0, 1000, 500)])
+        self.assertEqual(img.shape, (64, 64))
+        self.assertGreater(img.max(), 0)
+        self.assertEqual(rasterize([]).max(), 0)
+
+    def test_classify_shapes(self):
+        """Probabilities have one row per drawing and sum to one."""
+        clf = SketchClassifier(5, width=4)
+        probs = classify(clf, [[line(0, 0, 1, 1)], [arc(0, 0, 1, 1, 0, 360)]])
+        self.assertEqual(probs.shape, (2, 5))
+        np.testing.assert_allclose(probs.sum(1), 1, rtol=1e-5)
+
+    def test_evaluate_report(self):
+        """The evaluation report covers every category."""
+        cats = ["a", "b", "c"]
+        model = Model(3, emb=4, hidden=8, n_mix=2)
+        ckpt = {"categories": cats, "scale": 20.0, "max_len": 15}
+        report = evaluate(model, ckpt, SketchClassifier(3, width=4), cats, per_class=4, best_of=2,
+                          log=lambda m: None)
+        self.assertEqual(len(report["per_category"]), 3)
+        self.assertIn("best_of_2_top1", report["overall"])
 
 
 class TestPrimitives(unittest.TestCase):
@@ -123,6 +200,14 @@ class TestParser(unittest.TestCase):
     def test_shape_suffix(self):
         self.assertEqual(self.kinds("a zigzag line"), [("sketch", "zigzag", 1)])
 
+    def test_full_category_names(self):
+        cats = ["The Eiffel Tower", "teddy-bear", "hot air balloon", "t-shirt", "face", "smiley face"]
+        self.assertEqual([r.value for r in parse("the eiffel tower, 2 teddy bears and a t-shirt", cats).items],
+                         ["The Eiffel Tower", "teddy-bear", "t-shirt"])
+        self.assertEqual([r.value for r in parse("a hot air balloon and a face", cats).items],
+                         ["hot air balloon", "face"])
+        self.assertEqual(normalize("The Great Wall of China"), "great wall of china")
+
     def test_append_and_unknown(self):
         self.assertTrue(parse("add a moon", CATEGORIES).append)
         p = parse("draw a dragon", CATEGORIES)
@@ -165,7 +250,7 @@ class TestCanvasAndChat(unittest.TestCase):
                          'Here you go: an apple, 2 cats and the words "yo".')
 
     def test_session_flow(self):
-        s = Session(PenGPT(self.ckpt, seed=0), self.tmp.name, preview=False)
+        s = Session(PenGPT(self.ckpt, seed=0, classifier_path=None), self.tmp.name, preview=False)
         reply, running = s.handle("draw two cats")
         self.assertTrue(running)
         self.assertIn("2 cats", reply)
@@ -182,6 +267,35 @@ class TestCanvasAndChat(unittest.TestCase):
         self.assertIn("can't draw", s.handle("draw a dragon")[0])
         self.assertTrue(os.path.exists(s.handle("/save x")[0].split("Saved to ")[1]))
         self.assertFalse(s.handle("/quit")[1])
+
+
+class TestPipeline(unittest.TestCase):
+    """End-to-end runs of the training scripts on a tiny dataset."""
+
+    def test_train_resume_classify_evaluate(self):
+        from pengpt import classifier, train
+        from pengpt import evaluate as evaluate_mod
+        with tempfile.TemporaryDirectory() as tmp:
+            data = os.path.join(tmp, "d.pt")
+            tiny_dataset(data, ["cat", "sun", "tree"], n_per_class=12)
+            gen = os.path.join(tmp, "g.pt")
+            common = ["--data", data, "--out", gen, "--hidden", "8", "--emb", "4", "--n-mix", "2",
+                      "--batch", "8", "--device", "cpu", "--val", "4"]
+            train.main(common + ["--epochs", "1"])
+            self.assertTrue(os.path.exists(gen))
+            train.main(common + ["--epochs", "2", "--resume", os.path.join(tmp, "g.last.pt")])
+            self.assertEqual(torch.load(os.path.join(tmp, "g.last.pt"), weights_only=False)["epoch"], 2)
+            clf = os.path.join(tmp, "c.pt")
+            classifier.main(["--data", data, "--out", clf, "--per-class", "8", "--val-per-class", "2",
+                             "--epochs", "1", "--batch", "8", "--width", "4", "--workers", "1",
+                             "--device", "cpu"])
+            report = os.path.join(tmp, "r.json")
+            evaluate_mod.main(["--ckpt", gen, "--classifier", clf, "--per-class", "4", "--best-of", "2",
+                               "--device", "cpu", "--out", report])
+            self.assertTrue(os.path.exists(report))
+            engine = PenGPT(gen, seed=0, classifier_path=clf)
+            self.assertIsNotNone(engine.classifier)
+            self.assertTrue(isinstance(engine.draw("sun"), list))
 
 
 if __name__ == "__main__":

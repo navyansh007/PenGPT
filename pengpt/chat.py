@@ -1,9 +1,4 @@
-"""Command-line chatbot for PenGPT.
-
-Example:
-    $ python -m pengpt.chat
-    you> draw two cats and write "meow"
-"""
+"""Command-line chatbot for PenGPT."""
 import argparse
 import os
 import sys
@@ -36,20 +31,7 @@ Commands:
 
 
 def scribble_score(strokes, grid=6):
-    """Measures how much of a drawing is bunched into one small area.
-
-    The pen path is resampled at even spacing and dropped into a grid over
-    the drawing's bounding box. The score is the share of the path that
-    falls in the busiest cell, so tangled scribbles score high and clean
-    outlines score low.
-
-    Args:
-        strokes: List of (N, 2) arrays.
-        grid: Number of grid cells along the longer side.
-
-    Returns:
-        Score between 0 and 1, or infinity for an empty or tiny drawing.
-    """
+    """Measures how much of a drawing is bunched into one small area."""
     strokes = [s for s in strokes if len(s) >= 2]
     if not strokes:
         return float("inf")
@@ -70,14 +52,7 @@ def scribble_score(strokes, grid=6):
 
 
 class PenGPT:
-    """Turns parsed requests into canvas items with the trained model.
-
-    Args:
-        ckpt_path: Path to the trained checkpoint.
-        temperature: Sampling temperature.
-        seed: Optional random seed.
-        device: Torch device for inference.
-    """
+    """Turns parsed requests into canvas items with the trained model."""
 
     def __init__(self, ckpt_path=CKPT, temperature=0.25, seed=None, device="cpu",
                  classifier_path=CLASSIFIER):
@@ -97,20 +72,7 @@ class PenGPT:
                 self.clf_index = {c: i for i, c in enumerate(cck["categories"])}
 
     def draw(self, category, tries=8):
-        """Draws several attempts at once and keeps the best one.
-
-        With a classifier, the attempt it most confidently recognizes as the
-        category wins. Without one, the least scribbly attempt wins. Attempts
-        that never finish before the length limit are ranked last, since they
-        are usually the model looping.
-
-        Args:
-            category: Category name to draw.
-            tries: Number of attempts.
-
-        Returns:
-            List of (N, 2) strokes.
-        """
+        """Draws several attempts at once and keeps the best one."""
         idx = self.categories.index(category)
         drawings = sample_batch(self.model, idx, tries, self.scale, self.temperature,
                                 self.max_len, self.rng)
@@ -124,14 +86,7 @@ class PenGPT:
         return drawings[int(np.argmin(scores))]
 
     def items_for(self, requests):
-        """Creates canvas items for parsed requests.
-
-        Args:
-            requests: List of :class:`pengpt.parser.Request`.
-
-        Returns:
-            List of :class:`pengpt.canvas.Item`.
-        """
+        """Creates canvas items for parsed requests."""
         items = []
         for r in requests:
             if r.kind == "text":
@@ -143,14 +98,7 @@ class PenGPT:
 
 
 def describe(requests):
-    """Writes a short reply describing what was drawn.
-
-    Args:
-        requests: List of :class:`pengpt.parser.Request`.
-
-    Returns:
-        A human-readable sentence.
-    """
+    """Writes a short reply describing what was drawn."""
     parts = []
     for r in requests:
         if r.kind == "text":
@@ -168,14 +116,7 @@ def describe(requests):
 
 
 class Session:
-    """Holds one conversation: the canvas, its history and output files.
-
-    Args:
-        engine: A :class:`PenGPT` instance.
-        out_dir: Directory for saved PNG files.
-        preview: Whether to print a braille preview in replies.
-        autosave: Whether to save a PNG after every change.
-    """
+    """Holds one conversation: the canvas, its history and output files."""
 
     def __init__(self, engine, out_dir=OUT_DIR, preview=True, autosave=True):
         self.engine = engine
@@ -187,14 +128,7 @@ class Session:
         self.turn = 0
 
     def save(self, path=None):
-        """Saves the canvas as a PNG.
-
-        Args:
-            path: Output path. Numbered automatically when omitted.
-
-        Returns:
-            The path written.
-        """
+        """Saves the canvas as a PNG."""
         os.makedirs(self.out_dir, exist_ok=True)
         if path is None:
             self.turn += 1
@@ -203,14 +137,7 @@ class Session:
         return path
 
     def show(self, reply):
-        """Appends the preview and saved file path to a reply.
-
-        Args:
-            reply: Text reply.
-
-        Returns:
-            Full reply string.
-        """
+        """Appends the preview and saved file path to a reply."""
         body = "\n" + self.canvas.preview() if self.preview else ""
         if not self.autosave:
             return reply + body
@@ -218,28 +145,23 @@ class Session:
         return f"{reply}{body}\n(saved to {os.path.relpath(path)})"
 
     def handle(self, message):
-        """Processes one user message.
-
-        Args:
-            message: Raw user input.
-
-        Returns:
-            Tuple ``(reply, keep_running)``.
-        """
+        """Processes one user message."""
         msg = message.strip()
         if not msg:
             return "", True
         if msg.startswith("/"):
             return self.command(msg)
-        low = msg.lower().strip(" .!")
+        low = msg.lower().strip(" .!?")
         if low in ("quit", "exit", "bye", "goodbye"):
             return "Bye! Happy drawing.", False
         if low in ("hi", "hello", "hey", "hii", "yo", "good morning", "good evening"):
             return "Hello! What should I draw? For example: draw a cat under the sun.", True
         if low in ("thanks", "thank you", "thx", "nice", "cool", "great"):
             return "Glad you like it! Want me to draw something else?", True
-        if low in ("help", "what can you do", "what can you draw"):
+        if low in ("help", "what can you do"):
             return HELP, True
+        if low in ("what can you draw", "list"):
+            return self.command("/list")
         if low in ("clear", "start over", "reset", "new"):
             return self.command("/clear")
         if low in ("undo", "remove that", "remove last"):
@@ -263,14 +185,7 @@ class Session:
         return self.show(describe(parsed.items)), True
 
     def command(self, msg):
-        """Runs a slash command.
-
-        Args:
-            msg: Command text starting with ``/``.
-
-        Returns:
-            Tuple ``(reply, keep_running)``.
-        """
+        """Runs a slash command."""
         name, _, arg = msg[1:].partition(" ")
         arg = arg.strip()
         if name in ("quit", "exit", "q"):
@@ -318,11 +233,7 @@ class Session:
 
 
 def main(argv=None):
-    """Runs the interactive chat, or answers one message with ``--once``.
-
-    Args:
-        argv: Optional argument list, for testing.
-    """
+    """Runs the interactive chat, or answers one message with ``--once``."""
     ap = argparse.ArgumentParser(description="Chat with PenGPT.")
     ap.add_argument("--once", help="answer a single message and exit")
     ap.add_argument("--temp", type=float, default=0.25)

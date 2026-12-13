@@ -8,7 +8,6 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from pengpt.chat import CKPT, PenGPT, Session
-from pengpt.server import drawing
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "landing", "examples.json")
 
@@ -42,9 +41,9 @@ def main():
 
     session = Session(new, preview=False, autosave=False)
     session.handle(HERO_PROMPT)
-    hero = drawing(session)
-    data["hero"] = {"prompt": HERO_PROMPT, "width": hero["width"], "height": hero["height"],
-                    "strokes": [s for it in hero["items"] for s in it["strokes"]]}
+    strokes, width, height = session.canvas.layout()
+    data["hero"] = {"prompt": HERO_PROMPT, "width": width, "height": height,
+                    "strokes": [[[round(float(x), 1), round(float(y), 1)] for x, y in s] for s in strokes]}
 
     with open(OUT, "w") as f:
         json.dump(data, f, separators=(",", ":"))

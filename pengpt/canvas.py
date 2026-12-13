@@ -1,8 +1,4 @@
-"""Canvas layout and rendering to PNG and to the terminal.
-
-A canvas holds a list of items. Each item is a set of strokes that is fitted
-into a box: drawings are laid out in rows and lines of text go below them.
-"""
+"""Canvas layout and rendering to PNG and to the terminal."""
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -16,14 +12,7 @@ PER_ROW = 4
 
 @dataclass
 class Item:
-    """One thing on the canvas.
-
-    Attributes:
-        kind: ``"sketch"`` or ``"text"``.
-        label: Category name or the written text.
-        strokes: List of (N, 2) point arrays in any units.
-        size: Relative size multiplier, 1.0 is normal.
-    """
+    """One thing on the canvas."""
 
     kind: str
     label: str
@@ -33,30 +22,17 @@ class Item:
 
 @dataclass
 class Canvas:
-    """Ordered collection of items that can be laid out and rendered.
-
-    Attributes:
-        items: Items in the order they were added.
-    """
+    """Ordered collection of items that can be laid out and rendered."""
 
     items: list = field(default_factory=list)
 
     def layout(self):
-        """Places every item and returns strokes in pixel coordinates.
-
-        Returns:
-            Tuple ``(strokes, width, height)``.
-        """
+        """Places every item and returns strokes in pixel coordinates."""
         groups, width, height = self.layout_items()
         return [s for g in groups for s in g], width, height
 
     def layout_items(self):
-        """Places every item and returns its strokes in pixel coordinates.
-
-        Returns:
-            Tuple ``(groups, width, height)`` where ``groups[i]`` holds the
-            strokes of ``items[i]``.
-        """
+        """Places every item and returns its strokes in pixel coordinates."""
         sketches = [it for it in self.items if it.kind == "sketch"]
         texts = [it for it in self.items if it.kind == "text"]
         rows = [sketches[i:i + PER_ROW] for i in range(0, len(sketches), PER_ROW)]
@@ -79,15 +55,7 @@ class Canvas:
         return [placed[id(it)] for it in self.items], width, int(y + PAD)
 
     def render(self, path=None, line_width=3):
-        """Draws the canvas as a black-on-white image.
-
-        Args:
-            path: Optional PNG path to save to.
-            line_width: Pen width in pixels.
-
-        Returns:
-            The ``PIL.Image.Image``.
-        """
+        """Draws the canvas as a black-on-white image."""
         strokes, w, h = self.layout()
         img = Image.new("L", (w, h), 255)
         d = ImageDraw.Draw(img)
@@ -103,14 +71,7 @@ class Canvas:
         return img
 
     def preview(self, cols=80):
-        """Renders the canvas as braille characters for the terminal.
-
-        Args:
-            cols: Maximum width in characters.
-
-        Returns:
-            Multi-line string.
-        """
+        """Renders the canvas as braille characters for the terminal."""
         strokes, w, h = self.layout()
         if not strokes:
             return ""
@@ -139,14 +100,7 @@ class Canvas:
 
 
 def _text_width(item):
-    """Pixel width a text item needs at its height.
-
-    Args:
-        item: A text :class:`Item`.
-
-    Returns:
-        Width in pixels.
-    """
+    """Pixel width a text item needs at its height."""
     if not item.strokes:
         return 0.0
     pts = np.concatenate(item.strokes)
@@ -155,18 +109,7 @@ def _text_width(item):
 
 
 def _fit(strokes, x, y, w, h):
-    """Scales and centers strokes into a box, keeping their aspect ratio.
-
-    Args:
-        strokes: List of (N, 2) arrays.
-        x: Box left.
-        y: Box top.
-        w: Box width.
-        h: Box height.
-
-    Returns:
-        List of transformed (N, 2) arrays.
-    """
+    """Scales and centers strokes into a box, keeping their aspect ratio."""
     if not strokes:
         return []
     pts = np.concatenate(strokes)

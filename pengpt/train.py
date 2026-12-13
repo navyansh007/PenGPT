@@ -1,14 +1,4 @@
-"""Training script for PenGPT.
-
-Batches group drawings of similar length so little time is spent on padding.
-On CUDA, training uses mixed precision. A time budget can be given; after the
-first epoch the number of epochs is fitted to it and the cosine learning-rate
-schedule is stretched to match, so training ends annealed instead of cut off.
-
-Example:
-    $ python -m pengpt.train --epochs 30
-    $ python -m pengpt.train --data /tmp/full.pt --hidden 1024 --n-mix 20 --hours 9.5
-"""
+"""Training script for PenGPT."""
 import argparse
 import math
 import os
@@ -25,11 +15,7 @@ CKPT = os.path.join(ROOT, "checkpoints", "pengpt.pt")
 
 
 def default_device():
-    """Picks the fastest available torch device.
-
-    Returns:
-        ``"cuda"``, ``"mps"`` or ``"cpu"``.
-    """
+    """Picks the fastest available torch device."""
     if torch.cuda.is_available():
         return "cuda"
     if torch.backends.mps.is_available():
@@ -38,16 +24,7 @@ def default_device():
 
 
 def bucket_batches(lengths, batch, rng):
-    """Splits indices into batches of drawings with similar length.
-
-    Args:
-        lengths: Array of drawing lengths.
-        batch: Batch size.
-        rng: ``numpy.random.Generator``.
-
-    Returns:
-        List of index arrays in random order.
-    """
+    """Splits indices into batches of drawings with similar length."""
     keys = lengths + rng.uniform(0, 6, len(lengths))
     order = np.argsort(keys, kind="stable")
     batches = [order[i:i + batch] for i in range(0, len(order), batch)]
@@ -56,29 +33,14 @@ def bucket_batches(lengths, batch, rng):
 
 
 def augment(x):
-    """Randomly stretches each drawing in a stroke-5 batch along each axis.
-
-    Args:
-        x: Stroke-5 tensor of shape (B, T, 5).
-
-    Returns:
-        A stretched copy of ``x``.
-    """
+    """Randomly stretches each drawing in a stroke-5 batch along each axis."""
     x = x.clone()
     x[..., :2] *= torch.empty(x.size(0), 1, 2, device=x.device).uniform_(0.85, 1.15)
     return x
 
 
 def save(path, model, d, n_train, extra=None):
-    """Writes a checkpoint that :func:`pengpt.model.load` can read.
-
-    Args:
-        path: Output path.
-        model: The model to save.
-        d: Dataset dictionary.
-        n_train: Number of training drawings.
-        extra: Optional additional entries, e.g. optimizer state.
-    """
+    """Writes a checkpoint that :func:`pengpt.model.load` can read."""
     ckpt = {"config": model.config, "state_dict": model.state_dict(),
             "categories": d["categories"], "scale": d["scale"], "max_len": d["max_len"],
             "n_train": n_train, "per_class": d.get("per_class")}
@@ -89,11 +51,7 @@ def save(path, model, d, n_train, extra=None):
 
 
 def main(argv=None):
-    """Trains the model and saves the best checkpoint by validation loss.
-
-    Args:
-        argv: Optional argument list, for testing.
-    """
+    """Trains the model and saves the best checkpoint by validation loss."""
     ap = argparse.ArgumentParser(description="Train PenGPT.")
     ap.add_argument("--data", default=PROCESSED)
     ap.add_argument("--out", default=CKPT)

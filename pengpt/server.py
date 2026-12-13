@@ -1,11 +1,4 @@
-"""Minimal web server for the PenGPT frontend.
-
-Serves the static files in ``web/`` and a small JSON API backed by the same
-chat session as the command-line bot. Uses only the standard library.
-
-Example:
-    $ python -m pengpt.server --port 8000
-"""
+"""Minimal web server for the PenGPT frontend."""
 import argparse
 import itertools
 import json
@@ -27,11 +20,7 @@ _ids = itertools.count(1)
 
 
 class App:
-    """Holds the shared model and one chat session per browser.
-
-    Args:
-        ckpt_path: Path to the trained checkpoint.
-    """
+    """Holds the shared model and one chat session per browser."""
 
     def __init__(self, ckpt_path=CKPT):
         self.engine = PenGPT(ckpt_path)
@@ -39,16 +28,7 @@ class App:
         self.lock = threading.Lock()
 
     def session(self, sid):
-        """Returns the session for an id, creating it if needed.
-
-        Old sessions are dropped once there are more than ``MAX_SESSIONS``.
-
-        Args:
-            sid: Session id sent by the browser.
-
-        Returns:
-            Tuple ``(sid, Session)``.
-        """
+        """Returns the session for an id, creating it if needed."""
         if not sid or sid not in self.sessions:
             sid = sid if sid and len(sid) <= 64 else uuid.uuid4().hex
             self.sessions[sid] = Session(self.engine, preview=False, autosave=False)
@@ -58,15 +38,7 @@ class App:
         return sid, self.sessions[sid]
 
     def chat(self, payload):
-        """Handles one chat message.
-
-        Args:
-            payload: Decoded JSON with ``message`` and optional ``session``
-                and ``temperature``.
-
-        Returns:
-            JSON-ready dict with the reply and the laid-out drawing.
-        """
+        """Handles one chat message."""
         message = str(payload.get("message", ""))[:MAX_MESSAGE]
         with self.lock:
             sid, s = self.session(payload.get("session"))
@@ -86,26 +58,14 @@ class App:
             return {"session": sid, "reply": reply, **drawing(s)}
 
     def info(self):
-        """Returns static facts about the model for the page.
-
-        Returns:
-            JSON-ready dict.
-        """
+        """Returns static facts about the model for the page."""
         params = sum(p.numel() for p in self.engine.model.parameters())
         return {"categories": self.engine.categories, "parameters": params,
                 "temperature": 0.25}
 
 
 def drawing(session):
-    """Serializes a session's canvas for the browser.
-
-    Args:
-        session: A :class:`pengpt.chat.Session`.
-
-    Returns:
-        Dict with ``width``, ``height`` and ``items``; each item has a stable
-        id, its kind, label and strokes as lists of rounded ``[x, y]`` points.
-    """
+    """Serializes a session's canvas for the browser."""
     groups, w, h = session.canvas.layout_items()
     for it in session.canvas.items:
         if not hasattr(it, "uid"):
@@ -117,14 +77,7 @@ def drawing(session):
 
 
 def make_handler(app):
-    """Builds a request handler class bound to an :class:`App`.
-
-    Args:
-        app: The application instance.
-
-    Returns:
-        A ``BaseHTTPRequestHandler`` subclass.
-    """
+    """Builds a request handler class bound to an :class:`App`."""
 
     class Handler(BaseHTTPRequestHandler):
         """Serves static files and the JSON API."""
@@ -176,11 +129,7 @@ def make_handler(app):
 
 
 def main(argv=None):
-    """Starts the web server.
-
-    Args:
-        argv: Optional argument list, for testing.
-    """
+    """Starts the web server."""
     ap = argparse.ArgumentParser(description="Serve the PenGPT web app.")
     ap.add_argument("--host", default=os.environ.get("HOST", "0.0.0.0"))
     ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8000)))

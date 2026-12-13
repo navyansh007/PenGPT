@@ -1,7 +1,4 @@
-"""Single-stroke handwriting font built from line and arc primitives.
-
-Each glyph lives in a 4 x 6 box with y pointing down and the baseline at y = 6.
-"""
+"""Single-stroke handwriting font built from line and arc primitives."""
 import numpy as np
 
 from .primitives import parse, wobble
@@ -63,32 +60,12 @@ PARSED = {ch: parse(spec) for ch, spec in GLYPHS.items()}
 
 
 def supported(ch):
-    """Tells whether a character can be written.
-
-    Args:
-        ch: A single character.
-
-    Returns:
-        True if the character has a glyph or is a space.
-    """
+    """Tells whether a character can be written."""
     return ch == " " or ch.upper() in PARSED
 
 
 def text_strokes(text, rng=None, wobble_amount=0.12, slant=0.12):
-    """Writes a line of text as hand-drawn strokes.
-
-    Unsupported characters are skipped. Each letter gets its own small random
-    tilt, size and baseline shift so the writing does not look typeset.
-
-    Args:
-        text: Text to write.
-        rng: Optional ``numpy.random.Generator``.
-        wobble_amount: Hand tremor in glyph units.
-        slant: Italic shear factor.
-
-    Returns:
-        List of (N, 2) strokes in glyph units, about 6 units tall.
-    """
+    """Writes a line of text as hand-drawn strokes."""
     rng = rng or np.random.default_rng()
     strokes, x = [], 0.0
     for ch in text:

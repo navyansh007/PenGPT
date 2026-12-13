@@ -1,13 +1,4 @@
-"""Sketch classifier used to judge and pick generated drawings.
-
-Drawings are rasterized to small grayscale images and classified by a compact
-CNN trained on real Quick, Draw! sketches. The same rasterization is used for
-generated drawings, so the classifier's confidence measures how recognizable a
-drawing is.
-
-Example:
-    $ python -m pengpt.classifier --per-class 1000 --epochs 10
-"""
+"""Sketch classifier used to judge and pick generated drawings."""
 import argparse
 import os
 import time
@@ -28,17 +19,7 @@ LINE_WIDTH = 2
 
 
 def rasterize(strokes, size=SIZE, line_width=LINE_WIDTH, margin=4):
-    """Draws strokes into a square image, scaled to fit with their aspect kept.
-
-    Args:
-        strokes: List of (N, 2) point arrays in any units.
-        size: Image side in pixels.
-        line_width: Pen width in pixels.
-        margin: Empty border in pixels.
-
-    Returns:
-        ``uint8`` array of shape (size, size); ink is 255 on a 0 background.
-    """
+    """Draws strokes into a square image, scaled to fit with their aspect kept."""
     img = Image.new("L", (size, size), 0)
     strokes = [np.asarray(s, dtype=np.float32) for s in strokes if len(s)]
     if not strokes:
@@ -58,28 +39,13 @@ def rasterize(strokes, size=SIZE, line_width=LINE_WIDTH, margin=4):
 
 
 def _raster_job(args):
-    """Rasterizes one compact drawing; used by the worker pool.
-
-    Args:
-        args: Tuple ``(points, length)``.
-
-    Returns:
-        ``uint8`` image array.
-    """
+    """Rasterizes one compact drawing; used by the worker pool."""
     points, length = args
     return rasterize(points_to_strokes(points[:length]))
 
 
 def _block(cin, cout):
-    """Two 3x3 convolutions with batch norm, then 2x downsampling.
-
-    Args:
-        cin: Input channels.
-        cout: Output channels.
-
-    Returns:
-        ``nn.Sequential`` block.
-    """
+    """Two 3x3 convolutions with batch norm, then 2x downsampling."""
     return nn.Sequential(
         nn.Conv2d(cin, cout, 3, padding=1, bias=False), nn.BatchNorm2d(cout), nn.ReLU(inplace=True),
         nn.Conv2d(cout, cout, 3, padding=1, bias=False), nn.BatchNorm2d(cout), nn.ReLU(inplace=True),
@@ -87,12 +53,7 @@ def _block(cin, cout):
 
 
 class SketchClassifier(nn.Module):
-    """Compact CNN for 64x64 sketch images.
-
-    Args:
-        n_classes: Number of categories.
-        width: Channels in the first block; doubled in each later block.
-    """
+    """Compact CNN for 64x64 sketch images."""
 
     def __init__(self, n_classes, width=32):
         super().__init__()
@@ -103,27 +64,12 @@ class SketchClassifier(nn.Module):
         self.head = nn.Sequential(nn.Dropout(0.3), nn.Linear(8 * w, n_classes))
 
     def forward(self, x):
-        """Classifies a batch of images.
-
-        Args:
-            x: Float tensor of shape (B, 1, H, W) with ink near 1.
-
-        Returns:
-            Logits of shape (B, n_classes).
-        """
+        """Classifies a batch of images."""
         return self.head(F.adaptive_avg_pool2d(self.features(x), 1).flatten(1))
 
 
 def load_classifier(path=CLASSIFIER, device="cpu"):
-    """Loads a trained classifier.
-
-    Args:
-        path: Checkpoint written by this module.
-        device: Torch device.
-
-    Returns:
-        Tuple ``(model, checkpoint_dict)``.
-    """
+    """Loads a trained classifier."""
     ckpt = torch.load(path, map_location=device, weights_only=False)
     model = SketchClassifier(**ckpt["config"]).to(device)
     model.load_state_dict(ckpt["state_dict"])
@@ -133,16 +79,7 @@ def load_classifier(path=CLASSIFIER, device="cpu"):
 
 @torch.no_grad()
 def classify(model, drawings, batch=256):
-    """Returns class probabilities for drawings.
-
-    Args:
-        model: A :class:`SketchClassifier`.
-        drawings: List of drawings, each a list of (N, 2) stroke arrays.
-        batch: Images per forward pass.
-
-    Returns:
-        Float array of shape (len(drawings), n_classes).
-    """
+    """Returns class probabilities for drawings."""
     model.eval()
     dev = next(model.parameters()).device
     out = []
@@ -154,16 +91,7 @@ def classify(model, drawings, batch=256):
 
 
 def _images(d, idx, workers):
-    """Rasterizes dataset drawings in parallel.
-
-    Args:
-        d: Dataset dictionary from :mod:`pengpt.data`.
-        idx: Indices to rasterize.
-        workers: Number of processes.
-
-    Returns:
-        ``uint8`` array of shape (len(idx), SIZE, SIZE).
-    """
+    """Rasterizes dataset drawings in parallel."""
     points, lengths = d["points"].numpy(), d["lengths"].numpy()
     jobs = ((points[i], int(lengths[i])) for i in idx)
     with Pool(workers) as pool:
@@ -171,20 +99,7 @@ def _images(d, idx, workers):
 
 
 def split(labels, per_class, val_per_class, seed=0):
-    """Picks balanced train and validation indices per class.
-
-    Validation drawings are taken from the end of each class so they are
-    unlikely to overlap the generator's own random validation split.
-
-    Args:
-        labels: Integer label array.
-        per_class: Training drawings per class.
-        val_per_class: Validation drawings per class.
-        seed: Random seed.
-
-    Returns:
-        Tuple ``(train_idx, val_idx)``.
-    """
+    """Picks balanced train and validation indices per class."""
     rng = np.random.default_rng(seed)
     train, val = [], []
     for c in np.unique(labels):
@@ -196,11 +111,7 @@ def split(labels, per_class, val_per_class, seed=0):
 
 
 def main(argv=None):
-    """Trains the classifier on real sketches and reports validation accuracy.
-
-    Args:
-        argv: Optional argument list, for testing.
-    """
+    """Trains the classifier on real sketches and reports validation accuracy."""
     ap = argparse.ArgumentParser(description="Train the PenGPT sketch classifier.")
     ap.add_argument("--data", default=PROCESSED)
     ap.add_argument("--out", default=CLASSIFIER)

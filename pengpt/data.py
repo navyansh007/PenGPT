@@ -1,14 +1,4 @@
-"""Quick, Draw! dataset download and preprocessing.
-
-Each Quick, Draw! drawing is a list of hand-drawn pen strokes recorded as integer
-points on a 256x256 canvas. Drawings are stored compactly as padded ``uint8``
-arrays of absolute points (x, y, pen_lifted); pen offsets are computed per
-batch on the training device.
-
-Example:
-    $ python -m pengpt.data --per-class 3000
-    $ python -m pengpt.data --categories all --per-class 20000 --workers 8
-"""
+"""Quick, Draw! dataset download and preprocessing."""
 import argparse
 import json
 import os
@@ -37,25 +27,13 @@ MAX_LEN = 120
 
 
 def all_categories():
-    """Fetches the full list of 345 Quick, Draw! categories.
-
-    Returns:
-        List of category names in the official order.
-    """
+    """Fetches the full list of 345 Quick, Draw! categories."""
     with urllib.request.urlopen(CATEGORIES_URL, timeout=60) as resp:
         return [c.strip() for c in resp.read().decode().splitlines() if c.strip()]
 
 
 def drawing_to_points(drawing):
-    """Converts a Quick, Draw! drawing to absolute points.
-
-    Args:
-        drawing: List of strokes, each ``[xs, ys]`` with values in 0..255.
-
-    Returns:
-        ``uint8`` array of shape (N, 3) with rows (x, y, pen_lifted), where
-        pen_lifted is 1 on the last point of each stroke.
-    """
+    """Converts a Quick, Draw! drawing to absolute points."""
     pts = []
     for xs, ys in drawing:
         for i, (x, y) in enumerate(zip(xs, ys)):
@@ -64,14 +42,7 @@ def drawing_to_points(drawing):
 
 
 def points_to_strokes(points):
-    """Splits absolute points into separate pen strokes.
-
-    Args:
-        points: Array of shape (N, 3) with rows (x, y, pen_lifted).
-
-    Returns:
-        List of float arrays of shape (K, 2).
-    """
+    """Splits absolute points into separate pen strokes."""
     points = np.asarray(points, dtype=np.float32)
     ends = np.flatnonzero(points[:, 2] > 0.5)
     strokes, start = [], 0
@@ -84,15 +55,7 @@ def points_to_strokes(points):
 
 
 def _lines(category, cache):
-    """Yields raw ndjson lines for a category from the cache or the network.
-
-    Args:
-        category: Category name.
-        cache: Whether to read and write a local copy in ``data/raw``.
-
-    Yields:
-        Lines as bytes.
-    """
+    """Yields raw ndjson lines for a category from the cache or the network."""
     path = os.path.join(RAW_DIR, f"{category}.ndjson")
     if cache and os.path.exists(path):
         with open(path, "rb") as f:
@@ -111,18 +74,7 @@ def _lines(category, cache):
 
 
 def fetch_category(job):
-    """Downloads and converts the first usable drawings of one category.
-
-    Only drawings the game recognized and with at most ``max_len`` points are
-    kept. Reading stops as soon as ``n`` drawings are collected.
-
-    Args:
-        job: Tuple ``(category, n, max_len, cache)``.
-
-    Returns:
-        Tuple ``(category, points, lengths)`` with ``points`` of shape
-        (kept, max_len, 3) as ``uint8`` and ``lengths`` as ``int16``.
-    """
+    """Downloads and converts the first usable drawings of one category."""
     category, n, max_len, cache = job
     points = np.zeros((n, max_len, 3), dtype=np.uint8)
     lengths = np.zeros(n, dtype=np.int16)
@@ -158,33 +110,14 @@ def fetch_category(job):
 
 
 def offset_scale(points, lengths, sample=200_000, seed=0):
-    """Estimates the standard deviation of pen offsets.
-
-    Args:
-        points: ``uint8`` array of shape (N, T, 3).
-        lengths: Number of real points per drawing.
-        sample: Number of drawings to use.
-        seed: Random seed for picking drawings.
-
-    Returns:
-        The offset scale as a float.
-    """
+    """Estimates the standard deviation of pen offsets."""
     idx = np.random.default_rng(seed).permutation(len(points))[:sample]
     deltas = [np.diff(points[i, :lengths[i], :2].astype(np.float32), axis=0) for i in idx]
     return float(np.concatenate([d for d in deltas if len(d)]).std())
 
 
 def build(categories, per_class, workers=4, out=PROCESSED, cache=True, max_len=MAX_LEN):
-    """Downloads every category in parallel and saves one compact dataset file.
-
-    Args:
-        categories: Category names to fetch.
-        per_class: Number of drawings to keep for each category.
-        workers: Number of parallel download processes.
-        out: Output ``.pt`` path.
-        cache: Whether to keep raw ndjson copies in ``data/raw``.
-        max_len: Longest drawing to keep, in points.
-    """
+    """Downloads every category in parallel and saves one compact dataset file."""
     t0 = time.time()
     jobs = [(c, per_class, max_len, cache) for c in categories]
     results = {}
@@ -208,21 +141,7 @@ def build(categories, per_class, workers=4, out=PROCESSED, cache=True, max_len=M
 
 
 def stroke5_batch(points, lengths, scale):
-    """Builds a stroke-5 training batch from compact absolute points.
-
-    Stroke-5 rows are (dx, dy, pen_down, pen_up, end_of_drawing). A start
-    token is prepended and the batch is trimmed to its longest drawing plus
-    one end-of-drawing row.
-
-    Args:
-        points: ``uint8`` tensor of shape (B, T, 3).
-        lengths: Tensor of real point counts, shape (B,).
-        scale: Offset scale to divide by.
-
-    Returns:
-        Tuple ``(x, lengths)`` with ``x`` of shape (B, Tb + 2, 5) where ``Tb`` is
-        the longest drawing in the batch.
-    """
+    """Builds a stroke-5 training batch from compact absolute points."""
     lengths = lengths.long()
     Tb = int(lengths.max())
     p = points[:, :Tb].float()
@@ -241,11 +160,7 @@ def stroke5_batch(points, lengths, scale):
 
 
 def main(argv=None):
-    """Command-line entry point.
-
-    Args:
-        argv: Optional argument list, for testing.
-    """
+    """Command-line entry point."""
     ap = argparse.ArgumentParser(description="Download and preprocess Quick, Draw! data.")
     ap.add_argument("--categories", default="default",
                     help="'default' (33 subjects), 'all' (345) or a comma-separated list")

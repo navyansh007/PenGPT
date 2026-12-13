@@ -20,14 +20,7 @@ from pengpt.train import bucket_batches
 
 
 def tiny_dataset(path, categories, n_per_class=6, seed=0):
-    """Writes a small random dataset in the compact format.
-
-    Args:
-        path: Output ``.pt`` path.
-        categories: Category names.
-        n_per_class: Drawings per category.
-        seed: Random seed.
-    """
+    """Writes a small random dataset in the compact format."""
     rng = np.random.default_rng(seed)
     n = len(categories) * n_per_class
     points = np.zeros((n, 20, 3), dtype=np.uint8)

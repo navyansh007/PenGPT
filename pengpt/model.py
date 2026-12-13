@@ -1,9 +1,4 @@
-"""PenGPT model: a class-conditioned LSTM that moves a pen.
-
-At every step the model predicts the next pen movement (dx, dy) as a mixture of
-2D Gaussians, plus the pen state (down, lifted or finished). This is the
-decoder half of Sketch-RNN without the encoder.
-"""
+"""PenGPT model: a class-conditioned LSTM that moves a pen."""
 import math
 
 import numpy as np
@@ -13,16 +8,7 @@ import torch.nn.functional as F
 
 
 class PenGPT(nn.Module):
-    """Class-conditioned LSTM with a mixture density output head.
-
-    Args:
-        n_classes: Number of drawable categories.
-        emb: Size of the category embedding.
-        hidden: LSTM hidden size.
-        n_mix: Number of Gaussian mixture components.
-        layers: Number of stacked LSTM layers.
-        dropout: Dropout between stacked layers and before the head.
-    """
+    """Class-conditioned LSTM with a mixture density output head."""
 
     def __init__(self, n_classes, emb=64, hidden=256, n_mix=8, layers=1, dropout=0.0):
         super().__init__()
@@ -38,18 +24,7 @@ class PenGPT(nn.Module):
         self.head = nn.Linear(hidden, 6 * n_mix + 3)
 
     def forward(self, x, cls, state=None):
-        """Runs the LSTM over a stroke-5 sequence.
-
-        Args:
-            x: Stroke-5 input of shape (B, T, 5).
-            cls: Category indices of shape (B,).
-            state: Optional LSTM ``(h, c)`` state. Derived from the category
-                embedding when omitted.
-
-        Returns:
-            A tuple ``(params, state)`` where ``params`` has shape
-            (B, T, 6 * n_mix + 3).
-        """
+        """Runs the LSTM over a stroke-5 sequence."""
         e = self.embed(cls)
         if state is None:
             hc = torch.tanh(self.init_state(e)).view(e.size(0), 2, self.layers, -1)
@@ -59,14 +34,7 @@ class PenGPT(nn.Module):
         return self.head(self.drop(out)), state
 
     def split(self, y):
-        """Splits raw head output into mixture and pen parameters.
-
-        Args:
-            y: Output of :meth:`forward`.
-
-        Returns:
-            Tuple ``(pi, mu_x, mu_y, log_sx, log_sy, rho, pen_logits)``.
-        """
+        """Splits raw head output into mixture and pen parameters."""
         M = self.n_mix
         pi, mx, my, lsx, lsy, rho = y[..., :6 * M].split(M, dim=-1)
         lsx, lsy = lsx.clamp(-6, 3), lsy.clamp(-6, 3)
@@ -74,17 +42,7 @@ class PenGPT(nn.Module):
 
 
 def loss_fn(model, y, target, lengths):
-    """Computes the offset negative log-likelihood plus pen-state cross-entropy.
-
-    Args:
-        model: The :class:`PenGPT` that produced ``y``.
-        y: Model output of shape (B, T, 6 * n_mix + 3).
-        target: Stroke-5 targets of shape (B, T, 5).
-        lengths: Number of real points per sequence, shape (B,).
-
-    Returns:
-        Tuple ``(loss, offset_loss, pen_loss)`` as tensors.
-    """
+    """Computes the offset negative log-likelihood plus pen-state cross-entropy."""
     pi, mx, my, lsx, lsy, rho, pen = model.split(y.float())
     dx, dy = target[..., 0:1], target[..., 1:2]
     zx, zy = (dx - mx) / lsx.exp(), (dy - my) / lsy.exp()
@@ -102,24 +60,7 @@ def loss_fn(model, y, target, lengths):
 @torch.no_grad()
 def sample_batch(model, cls_idx, n, scale, temperature=0.4, max_len=120, rng=None,
                  pen_temperature=1.0):
-    """Generates ``n`` drawings of one category in a single batched pass.
-
-    Args:
-        model: A trained :class:`PenGPT`.
-        cls_idx: Category index to draw, or a list of ``n`` indices.
-        n: Number of drawings.
-        scale: Offset scale used during preprocessing.
-        temperature: Sampling temperature for pen movements; lower is neater,
-            higher is wilder.
-        max_len: Maximum number of pen steps.
-        rng: Optional ``numpy.random.Generator``.
-        pen_temperature: Sampling temperature for the pen state. Kept near 1
-            so that low movement temperatures still lift the pen and finish.
-
-    Returns:
-        List of ``n`` drawings, each a list of (K, 2) stroke arrays in canvas
-        units with y pointing down.
-    """
+    """Generates ``n`` drawings of one category in a single batched pass."""
     rng = rng or np.random.default_rng()
     model.eval()
     dev = next(model.parameters()).device
@@ -161,33 +102,12 @@ def sample_batch(model, cls_idx, n, scale, temperature=0.4, max_len=120, rng=Non
 
 
 def sample(model, cls_idx, scale, temperature=0.4, max_len=120, rng=None, pen_temperature=1.0):
-    """Generates one drawing of a category.
-
-    Args:
-        model: A trained :class:`PenGPT`.
-        cls_idx: Category index to draw.
-        scale: Offset scale used during preprocessing.
-        temperature: Sampling temperature for pen movements.
-        max_len: Maximum number of pen steps.
-        rng: Optional ``numpy.random.Generator``.
-        pen_temperature: Sampling temperature for the pen state.
-
-    Returns:
-        List of strokes, each an (N, 2) array in canvas units with y pointing down.
-    """
+    """Generates one drawing of a category."""
     return sample_batch(model, cls_idx, 1, scale, temperature, max_len, rng, pen_temperature)[0]
 
 
 def stroke3_to_strokes(s3, scale=1.0):
-    """Converts a stroke-3 sequence to absolute-coordinate strokes.
-
-    Args:
-        s3: Array of shape (N, 3) with rows (dx, dy, pen_lifted).
-        scale: Factor applied to the offsets.
-
-    Returns:
-        List of (K, 2) point arrays, one per pen-down stroke.
-    """
+    """Converts a stroke-3 sequence to absolute-coordinate strokes."""
     if len(s3) == 0:
         return []
     xy = np.cumsum(s3[:, :2] * scale, axis=0)
@@ -202,15 +122,7 @@ def stroke3_to_strokes(s3, scale=1.0):
 
 
 def load(path, device="cpu"):
-    """Loads a trained checkpoint.
-
-    Args:
-        path: Checkpoint file written by :mod:`pengpt.train`.
-        device: Torch device to load onto.
-
-    Returns:
-        Tuple ``(model, checkpoint_dict)``.
-    """
+    """Loads a trained checkpoint."""
     ckpt = torch.load(path, map_location=device, weights_only=False)
     model = PenGPT(**ckpt["config"]).to(device)
     model.load_state_dict(ckpt["state_dict"])

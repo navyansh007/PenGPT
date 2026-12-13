@@ -1,17 +1,4 @@
-"""Measures how recognizable generated drawings are.
-
-For every category, several drawings are generated and classified by the
-sketch classifier. Two numbers are reported:
-
-* **single**: how often one drawing is recognized as its category. This is the
-  honest measure of the generator.
-* **best-of-N**: how often the drawing picked by the classifier out of N
-  attempts is recognized. The same classifier picks and judges, so this
-  number is optimistic; it shows what the app delivers, not model quality.
-
-Example:
-    $ python -m pengpt.evaluate --per-class 24 --best-of 8
-"""
+"""Measures how recognizable generated drawings are."""
 import argparse
 import json
 import time
@@ -26,23 +13,7 @@ from .train import CKPT, default_device
 
 def evaluate(model, ckpt, clf, clf_categories, per_class=24, best_of=8, temperature=0.25,
              classes_per_batch=32, seed=0, log=print):
-    """Generates and classifies drawings for every category.
-
-    Args:
-        model: Trained generator.
-        ckpt: Generator checkpoint dictionary.
-        clf: Trained :class:`pengpt.classifier.SketchClassifier`.
-        clf_categories: Category names in the classifier's output order.
-        per_class: Drawings per category; a multiple of ``best_of``.
-        best_of: Group size for the best-of-N measure.
-        temperature: Sampling temperature.
-        classes_per_batch: Categories sampled together in one batch.
-        seed: Random seed.
-        log: Function used for progress messages.
-
-    Returns:
-        Report dictionary with overall and per-category results.
-    """
+    """Generates and classifies drawings for every category."""
     cats = ckpt["categories"]
     clf_index = {c: i for i, c in enumerate(clf_categories)}
     rng = np.random.default_rng(seed)
@@ -75,11 +46,7 @@ def evaluate(model, ckpt, clf, clf_categories, per_class=24, best_of=8, temperat
 
 
 def main(argv=None):
-    """Command-line entry point.
-
-    Args:
-        argv: Optional argument list, for testing.
-    """
+    """Command-line entry point."""
     ap = argparse.ArgumentParser(description="Evaluate PenGPT drawings with the sketch classifier.")
     ap.add_argument("--ckpt", default=CKPT)
     ap.add_argument("--classifier", default=CLASSIFIER)

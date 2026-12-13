@@ -1,9 +1,4 @@
-"""Rule-based parser that turns a chat message into drawing instructions.
-
-Example:
-    >>> parse('draw two cats, a big house and write "home"', ["cat", "house"]).items
-    [Request(kind='sketch', value='cat', count=2, size=1.0), ...]
-"""
+"""Rule-based parser that turns a chat message into drawing instructions."""
 import difflib
 import re
 from dataclasses import dataclass, field
@@ -52,14 +47,7 @@ MAX_COUNT = 12
 
 @dataclass
 class Request:
-    """A single thing to put on the canvas.
-
-    Attributes:
-        kind: ``"sketch"`` or ``"text"``.
-        value: Category name or the text to write.
-        count: How many copies to draw.
-        size: Relative size multiplier.
-    """
+    """A single thing to put on the canvas."""
 
     kind: str
     value: str
@@ -69,13 +57,7 @@ class Request:
 
 @dataclass
 class Parsed:
-    """Result of parsing one message.
-
-    Attributes:
-        items: Requests in message order.
-        append: True if the message adds to the current canvas.
-        unknown: Words that looked like objects but could not be matched.
-    """
+    """Result of parsing one message."""
 
     items: list = field(default_factory=list)
     append: bool = False
@@ -83,14 +65,7 @@ class Parsed:
 
 
 def _singular(word):
-    """Strips a simple English plural.
-
-    Args:
-        word: Lowercase word.
-
-    Returns:
-        Candidate singular forms, the word itself first.
-    """
+    """Strips a simple English plural."""
     out = [word]
     if word.endswith("ies"):
         out.append(word[:-3] + "y")
@@ -102,17 +77,7 @@ def _singular(word):
 
 
 def normalize(name):
-    """Turns a category name into lowercase words without punctuation.
-
-    A leading "the" is dropped, so "The Eiffel Tower" becomes "eiffel tower"
-    and "teddy-bear" becomes "teddy bear".
-
-    Args:
-        name: Category name or user phrase.
-
-    Returns:
-        Normalized string.
-    """
+    """Turns a category name into lowercase words without punctuation."""
     words = re.findall(r"[a-z0-9]+", name.lower())
     if len(words) > 1 and words[0] == "the":
         words = words[1:]
@@ -121,27 +86,12 @@ def normalize(name):
 
 @lru_cache(maxsize=8)
 def _index(categories):
-    """Maps normalized names to category names.
-
-    Args:
-        categories: Tuple of category names.
-
-    Returns:
-        Dictionary from normalized name to the original name.
-    """
+    """Maps normalized names to category names."""
     return {normalize(c): c for c in categories}
 
 
 def _lookup(phrase, index):
-    """Resolves a phrase to a category name.
-
-    Args:
-        phrase: One to five lowercase words.
-        index: Mapping from :func:`_index`.
-
-    Returns:
-        The category name, or None.
-    """
+    """Resolves a phrase to a category name."""
     for cand in _singular(phrase):
         if cand in index:
             return index[cand]
@@ -152,20 +102,7 @@ def _lookup(phrase, index):
 
 
 def parse(message, categories):
-    """Parses a chat message into drawing requests.
-
-    Quoted text, or text after a verb such as "write", becomes a text request.
-    Category names, aliases and plurals become sketch requests; a number word
-    or a size word right before a name applies to it. Misspelled names are
-    fixed with fuzzy matching.
-
-    Args:
-        message: The user's message.
-        categories: Category names the model can draw.
-
-    Returns:
-        A :class:`Parsed` result.
-    """
+    """Parses a chat message into drawing requests."""
     index = _index(tuple(categories))
     result = Parsed()
     msg = message.strip()
